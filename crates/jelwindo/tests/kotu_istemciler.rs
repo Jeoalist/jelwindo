@@ -1,0 +1,253 @@
+//! Bozuk ve kötü niyetli istemciler: sunucu ayakta kalmalı, başka istemci çalışmayı sürdürmeli.
+
+mod common;
+use common::*;
+use jw_wire::proto::*;
+use jw_wire::Arg;
+use std::fs::File;
+use std::io::{Read, Write};
+use std::time::{Duration, Instant};
+
+/// Ham bayt gönderir, sunucunun bağlantıyı kapatmasını bekler.
+fn raw(s: &Srv, bytes: &[u8]) {
+    let mut k = s.connect_raw();
+    k.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    let _ = k.write_all(bytes);
+    let mut buf = [0; 4096];
+    loop {
+        match k.read(&mut buf) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => break,
+            Err(e) => panic!("bozuk istemci koparılmadı ({:02x?}): {e}", &bytes[..bytes.len().min(16)]),
+        }
+    }
+    s.assert_alive();
+}
+fn msg(obj: u32, op: u16, size: u16, body: &[u8]) -> Vec<u8> {
+    let mut v = obj.to_le_bytes().to_vec();
+    v.extend(((size as u32) << 16 | op as u32).to_le_bytes());
+    v.extend(body);
+    v
+}
+
+#[test]
+fn malformed_messages() {
+    let s = Srv::start();
+    let good = s.client();
+    let w = s.window(&good, "iyi", 0x00ffff);
+    raw(&s, &msg(1, 0, 4, &[])); // boyut < 8
+    raw(&s, &msg(1, 0, 0, &[]));
+    raw(&s, &msg(1, 0, 13, &[0; 5])); // 4'ün katı değil
+    raw(&s, &msg(1, 0, 8, &[])); // eksik değer
+    raw(&s, &msg(1, 99, 12, &[3, 0, 0, 0])); // olmayan istek
+    raw(&s, &msg(777, 0, 8, &[])); // olmayan nesne
+    raw(&s, &msg(0, 0, 8, &[])); // boş nesne
+    raw(&s, &msg(1, 1, 12, &1u32.to_le_bytes())); // kullanılan kimlik
+    raw(&s, &msg(1, 1, 12, &0xff00_0001u32.to_le_bytes())); // sunucu aralığından kimlik
+    raw(&s, &[0xff; 4096]);
+    s.sync(&good);
+    assert!(good.drawn(w).is_some() && s.rect("iyi").is_some());
+    s.assert_healthy();
+}
+
+#[test]
+fn random_garbage() {
+    let s = Srv::start();
+    let mut x = 0x9e37_79b9_7f4a_7c15u64;
+    let mut rnd = || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x
+    };
+    for _ in 0..200 {
+        // Geçerli bir registry bağlantısının ardından rastgele içerikli iletiler.
+        let mut b = msg(1, 1, 12, &2u32.to_le_bytes());
+        for _ in 0..rnd() % 20 {
+            let n = (rnd() % 12) as usize * 4;
+            let body: Vec<u8> = (0..n).map(|_| if rnd() % 3 == 0 { rnd() as u8 } else { 0 }).collect();
+            b.extend(msg((rnd() % 4) as u32, (rnd() % 3) as u16, 8 + n as u16, &body));
+        }
+        let mut k = s.connect_raw();
+        let _ = k.write_all(&b);
+    }
+    s.assert_healthy();
+}
+
+#[test]
+fn bad_objects_and_buffers() {
+    let s = Srv::start();
+    let surf = &wl_surface::INTERFACE;
+    let attach = |b: u32| [Arg::Object(b), Arg::Int(0), Arg::Int(0)];
+
+    // Hiç var olmamış ve türü yanlış tampon: protokol hatası.
+    for kind in 0..2 {
+        let c = s.client();
+        let w = s.window(&c, "k", 0x808080);
+        let bad = if kind == 0 { 60_000 } else { c.role(w) };
+        c.req(w, surf, wl_surface::req::ATTACH, &attach(bad));
+        c.commit(w);
+        s.wait("hatalı istemci koparılsın", || c.is_closed());
+        assert!(c.has(1, "error"));
+        s.wait("penceresi kapansın", || s.rect("k").is_none());
+    }
+    // attach + yok et + commit: ölümcül olmak zorunda değil, sunucuyu da düşürmemeli.
+    let c = s.client();
+    let w = s.window(&c, "k", 0x808080);
+    let b = c.solid(50, 50, 0xffffff);
+    c.req(w, surf, wl_surface::req::ATTACH, &attach(b));
+    c.req(b, &wl_buffer::INTERFACE, wl_buffer::req::DESTROY, &[]);
+    c.commit(w);
+    s.idle(50);
+    s.assert_healthy();
+    s.kill_client(c);
+
+    // Havuzun dışına taşan ve anlamsız boyutlu tamponlar.
+    let m = i32::MAX;
+    for (off, w, h, stride) in [(0, 100, 100, 400), (-4, 1, 1, 4), (0, -1, 10, 40), (0, 0, 0, 0), (0, m, m, m), (m, 1, 1, 4), (0, 10, 10, 4)] {
+        let c = s.client();
+        let fd = jw_sys::memfd("kucuk", &[0; 4096], false).unwrap();
+        c.buffer(&fd, 4096, off, w, h, stride);
+        s.wait("geçersiz tampon reddedilsin", || c.is_closed());
+    }
+    s.assert_healthy();
+}
+
+#[test]
+fn truncated_shm_pool() {
+    let s = Srv::start();
+    let c = s.client();
+    let w = s.window(&c, "k", 0x808080);
+    let (bw, bh) = c.drawn(w).unwrap();
+    for _ in 0..3 {
+        let len = bw * bh * 4;
+        let fd = jw_sys::memfd("kes", &vec![0xff; len as usize], false).unwrap();
+        let b = c.buffer(&fd, len, 0, bw, bh, bw * 4);
+        File::from(fd).set_len(0).unwrap();
+        c.attach(w, b, bw, bh);
+        s.idle(50);
+        s.assert_alive();
+    }
+    s.kill_client(c);
+    s.assert_healthy();
+}
+
+#[test]
+fn client_that_never_reads() {
+    let s = Srv::start();
+    let good = s.client();
+    s.window(&good, "iyi", 0x00ffff);
+    // Yanıtı büyük istek yağmuru: her get_registry tüm global listesini döndürür. Hiç okunmaz.
+    let mut k = s.connect_raw();
+    k.set_write_timeout(Some(Duration::from_millis(200))).unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    let mut id = 2u32;
+    let mut cut = false;
+    while Instant::now() < end && !cut {
+        let mut b = Vec::new();
+        for _ in 0..500 {
+            b.extend(msg(1, 1, 12, &id.to_le_bytes()));
+            id += 1;
+        }
+        // Yazma zaman aşımı yarım ileti bırakır; bu da kabul edilen bir kötü davranıştır.
+        cut = k.write_all(&b).is_err();
+    }
+    s.assert_alive();
+    assert!(cut, "okumayan istemci ne koparıldı ne de yavaşlatıldı");
+    drop(k);
+    s.sync(&good);
+    s.assert_healthy();
+}
+
+#[test]
+fn disconnects_at_every_stage() {
+    let s = Srv::start();
+    let c = s.client();
+    c.with(|i| i.auto = false);
+    let w = c.toplevel("yarim", 0);
+    s.wait("configure", || c.has(c.xdg_surface(w), "configure"));
+    s.kill_client(c); // onaylamadan gider
+
+    let c = s.client();
+    s.window(&c, "k", 0x808080);
+    c.with(|i| i.auto = false);
+    s.window(&s.client(), "l", 0x404040); // k yeni boyut alır, yanıt vermez
+    s.kill_client(c); // yerleşim beklerken gider
+    s.wait("kopanın penceresi kapansın", || s.rect("k").is_none());
+
+    for _ in 0..50 {
+        let c = s.client();
+        c.toplevel("hizli", 0x111111);
+        c.pump();
+        s.kill_client(c);
+    }
+    s.wait("hepsi temizlensin", || s.json("clients").arr().len() == 1);
+    s.assert_healthy();
+}
+
+#[test]
+fn unresponsive_client_does_not_block_layout() {
+    let s = Srv::start();
+    let c = s.client();
+    s.window(&c, "donuk", 0x808080);
+    c.with(|i| i.auto = false);
+    let c2 = s.client();
+    let w = s.window(&c2, "canli", 0x00ffff);
+    s.wait("canlı pencere yerleşsin", || s.settled(&c2, w, "canli"));
+    let r = s.rect("canli").unwrap();
+    s.wait_pixel(r.0 + 5, r.1 + 5, 0x00ffff, "yanıtsız istemci beklenmemeli");
+}
+
+#[test]
+fn thousands_of_objects() {
+    let s = Srv::start();
+    let good = s.client();
+    s.window(&good, "iyi", 0x00ffff);
+    let c = s.client();
+    for n in 0..20_000 {
+        c.surface();
+        if n % 500 == 0 {
+            s.pump();
+        }
+    }
+    s.sync(&good);
+    for n in 0..100 {
+        c.toplevel(&format!("cok{n}"), 0x303030);
+    }
+    s.wait("100 pencere", || c.is_closed() || s.json("clients").arr().len() == 101);
+    s.kill_client(c);
+    s.wait("temizlik", || s.json("clients").arr().len() == 1);
+    s.assert_healthy();
+}
+
+#[test]
+fn protocol_misuse_is_isolated() {
+    let s = Srv::start();
+    // Aynı yüzeye iki rol
+    let c = s.client();
+    let w = s.window(&c, "k", 0x808080);
+    let l = c.obj(&zwlr_layer_surface_v1::INTERFACE);
+    let shell = c.global(&zwlr_layer_shell_v1::INTERFACE);
+    let args = [Arg::NewId(l), Arg::Object(w), Arg::Object(0), Arg::Uint(2), Arg::Str(Some("x".into()))];
+    c.req(shell, &zwlr_layer_shell_v1::INTERFACE, zwlr_layer_shell_v1::req::GET_LAYER_SURFACE, &args);
+    s.wait("rol hatası", || c.is_closed());
+    // Gönderilmemiş configure'u onaylamak
+    let c = s.client();
+    let w = s.window(&c, "k2", 0x808080);
+    c.req(c.xdg_surface(w), &xdg_surface::INTERFACE, xdg_surface::req::ACK_CONFIGURE, &[Arg::Uint(0xdead_beef)]);
+    s.wait("seri hatası", || c.is_closed());
+    // Kilit sahibi olmayan istemcinin kilidi açması mümkün değil: `locked` gelmeden unlock hatadır.
+    let owner = s.client();
+    let (lock, _) = owner.lock(0x00ff00);
+    s.wait("kilit", || owner.has(lock, "locked"));
+    let thief = s.client();
+    let (l2, _) = thief.lock(0xff0000);
+    s.wait("ikinci kilit reddedilsin", || thief.has(l2, "finished"));
+    thief.unlock(l2);
+    s.wait("hırsız koparılsın", || thief.is_closed());
+    assert!(s.json("locked").get("locked").truthy(), "oturum kilitli kalmalı");
+    owner.unlock(lock);
+    s.wait("kilit açılsın", || !s.json("locked").get("locked").truthy());
+    s.assert_healthy();
+}

@@ -1,0 +1,16 @@
+[package]
+name = "jelwindo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+jw-sys = { path = "../sys" }
+jw-wire = { path = "../wire" }
+jw-backend = { path = "../backend" }
+jw-render = { path = "../render" }
+jw-ipc = { path = "../ipc" }
+jw-gpu = { path = "../gpu" }
+jw-config = { path = "../config" }
+jw-xkb = { path = "../xkb" }
+jw-layout = { path = "../layout" }

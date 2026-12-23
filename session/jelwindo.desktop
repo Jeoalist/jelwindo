@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=jelwindo
+Comment=Tiling Wayland compositor
+Comment[tr]=Sade ve hızlı, döşemeli Wayland pencere yöneticisi
+Exec=@BINDIR@/jelwindo-session
+TryExec=@BINDIR@/jelwindo
+Type=Application
+DesktopNames=jelwindo
+Keywords=tiling;wayland;compositor;

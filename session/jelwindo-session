@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# jelwindo oturum sarmalayıcısı: SDDM'den ya da bir TTY'den çalıştırılır. Bağımsız değişkenler jelwindo'ya geçer.
+#
+#  1. ortamı kurar, 2. günlüğü tutar, 3. compositor hazır olunca ortamı systemd/D-Bus'a aktarıp
+#  jelwindo-session.target'ı başlatır, 4. çıkışta target'ı durdurup aktardığı değişkenleri siler.
+set -u
+
+log_dir=${XDG_STATE_HOME:-$HOME/.local/state}/jelwindo
+mkdir -p -m 700 "$log_dir"
+log=$log_dir/session.log
+for i in 4 3 2 1; do
+    [[ ! -e $log.$i ]] || mv -f "$log.$i" "$log.$((i + 1))"
+done
+[[ ! -e $log ]] || mv -f "$log" "$log.1"
+umask_old=$(umask)
+umask 077
+: >"$log"
+umask "$umask_old"
+
+say() { printf 'jelwindo-session: %s %s\n' "$(date '+%F %T')" "$*" >>"$log"; }
+die() { say "$*"; echo "jelwindo-session: $*" >&2; exit 1; }
+
+[[ -z ${WAYLAND_DISPLAY-} && -z ${DISPLAY-} ]] ||
+    die "zaten bir grafik oturumun içindesiniz; boş bir TTY'den ya da giriş ekranından başlatın"
+[[ -n ${XDG_RUNTIME_DIR-} && -d ${XDG_RUNTIME_DIR-} ]] || die "XDG_RUNTIME_DIR yok (logind oturumu değil mi?)"
+
+bin=$(dirname -- "$(readlink -f -- "$0")")/jelwindo
+[[ -x $bin ]] || bin=$(command -v jelwindo) || die "jelwindo bulunamadı"
+
+export XDG_CURRENT_DESKTOP=jelwindo XDG_SESSION_DESKTOP=jelwindo XDG_SESSION_TYPE=wayland
+export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland;xcb}" MOZ_ENABLE_WAYLAND="${MOZ_ENABLE_WAYLAND:-1}"
+unset HYPRLAND_INSTANCE_SIGNATURE
+# Ortamı systemd/D-Bus'a bu betik aktarır ve temizler; jelwindo ikinci kez yapmasın.
+export JELWINDO_SESSION=1
+
+# systemd kullanıcı yöneticisi ve D-Bus oturumlar arasında ortaktır: başka bir grafik oturum
+# (ör. diğer TTY'deki Hyprland) açıksa onun ortamını bozmamak için hiçbir şey aktarılmaz.
+other_session() {
+    systemctl --user --quiet is-active graphical-session.target && return 0
+    local id t
+    while read -r id _; do
+        [[ $id != "${XDG_SESSION_ID-}" ]] || continue
+        t=$(loginctl show-session "$id" -p Name -p Type -p Class -p State 2>/dev/null) || continue
+        [[ $t == *"Name=$(id -un)"* && $t == *Class=user* && $t != *State=closing* ]] || continue
+        [[ $t == *Type=wayland* || $t == *Type=x11* ]] && return 0
+    done < <(loginctl list-sessions --no-legend 2>/dev/null)
+    return 1
+}
+
+vars=(WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE)
+imported=0
+
+# jelwindo'nun kilit dosyası (1. satır pid, 2. satır Wayland soketi) hazır olduğunu gösterir.
+wait_ready() {
+    local lock pid display
+    for ((i = 0; i < 150; i++)); do
+        kill -0 "$child" 2>/dev/null || return 1
+        for lock in "$XDG_RUNTIME_DIR"/hypr/*/hyprland.lock; do
+            [[ -r $lock ]] || continue
+            pid='' display=''
+            { read -r pid; read -r display; } <"$lock"
+            if [[ $pid == "$child" && -n $display ]]; then
+                export WAYLAND_DISPLAY=$display
+                HYPRLAND_INSTANCE_SIGNATURE=$(basename -- "$(dirname -- "$lock")")
+                export HYPRLAND_INSTANCE_SIGNATURE
+                return 0
+            fi
+        done
+        sleep 0.1
+    done
+    return 1
+}
+
+start_target() {
+    imported=1
+    dbus-update-activation-environment --systemd "${vars[@]}" >>"$log" 2>&1 ||
+        systemctl --user import-environment "${vars[@]}" >>"$log" 2>&1
+    systemctl --user reset-failed >>"$log" 2>&1
+    systemctl --user start --no-block jelwindo-session.target >>"$log" 2>&1 ||
+        say "jelwindo-session.target başlatılamadı (kurulu değil mi?)"
+}
+
+child=
+cleanup() {
+    trap - EXIT
+    if [[ -n $child ]] && kill -0 "$child" 2>/dev/null; then
+        kill -TERM "$child"
+        for ((i = 0; i < 30; i++)); do
+            kill -0 "$child" 2>/dev/null || break
+            sleep 0.1
+        done
+        kill -KILL "$child" 2>/dev/null
+    fi
+    if ((imported)); then
+        timeout 10 systemctl --user stop jelwindo-session.target >>"$log" 2>&1
+        systemctl --user unset-environment "${vars[@]}" >>"$log" 2>&1
+        # dbus-daemon değişken silemez, yalnızca boşaltabilir. dbus-broker systemd ortamını kullanır.
+        if ! systemctl --user --quiet is-active dbus-broker.service; then
+            dbus-update-activation-environment "${vars[@]/%/=}" >>"$log" 2>&1
+        fi
+    fi
+    say "bitti"
+}
+trap cleanup EXIT
+trap 'exit 143' TERM HUP
+trap 'exit 130' INT
+
+# jelwindo oturum türünü "wayland" yapar; bizimkini başkasınınki sanmamak için önce bakılır.
+other=0
+! other_session || other=1
+
+say "başlıyor: $bin $*"
+"$bin" "$@" <&0 >>"$log" 2>&1 &
+child=$!
+
+if ! wait_ready; then
+    say "compositor 15 sn içinde hazır olmadı; systemd oturumu başlatılmadı"
+elif ((other)); then
+    say "başka bir grafik oturum açık: ortam aktarılmadı, systemd target'ı başlatılmadı"
+else
+    start_target
+fi
+
+rc=0
+wait "$child" || rc=$?
+child=
+say "jelwindo çıktı (kod $rc)"
+if ((rc)); then
+    echo "jelwindo hata koduyla çıktı ($rc). Günlük: $log" >&2
+    tail -n 15 "$log" >&2
+fi
+exit "$rc"

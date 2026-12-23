@@ -1,0 +1,411 @@
+# jelwindo ayar dosyası
+#
+# Yeri: ~/.config/jelwindo/config.toml   (yoksa bu örnek oraya yazılır)
+# Kaydettiğiniz anda uygulanır. Hatalı bir değer uyarı verir ve varsayılana döner;
+# sözdizimi hatasında eski ayar yürürlükte kalır. Tüm anahtarlar: docs/config.md
+
+[general]
+gaps_in = 1                 # her pencerenin çevresindeki iç boşluk (iki pencere arası = 2 katı)
+gaps_out = 10               # ekran kenarı boşluğu
+border_size = 1
+layout = "dwindle"          # dwindle | master
+workspaces = 10
+focus_follows_mouse = true
+background = "#1e2326"      # duvar kağıdı yokken
+
+[colors]                    # tema uygulaması burayı yazar: #rgb, #rrggbb veya #rrggbbaa
+active_border = "#a7c080"
+inactive_border = "#374145"
+
+[input]
+kb_layout = "tr"
+kb_variant = ""
+kb_options = ""
+repeat_rate = 25            # saniyede tekrar
+repeat_delay = 600          # ms
+sensitivity = 0.0           # -1.0 .. 1.0
+natural_scroll = false
+
+[input.touchpad]
+natural_scroll = false
+tap = true
+scroll_factor = 1.0
+disable_while_typing = true
+workspace_swipe = true      # 3 parmak yatay
+
+[cursor]
+theme = "default"
+size = 24
+
+[[output]]
+name = "*"                  # her ekran; belirli bir ekran için "eDP-2"
+mode = "preferred"          # veya "1920x1200@144"
+scale = 1.5                 # 0 = otomatik
+position = "auto"           # veya "0x0"
+
+# Değerlerde baştaki ~ ile $HOME / ${HOME} açılır.
+[env]
+XCURSOR_SIZE = "24"
+HYPRCURSOR_SIZE = "24"
+STEAM_FORCE_DESKTOPUI_SCALING = "1.5"
+HYPRSHOT_DIR = "$HOME/ekranresmikayıtları"
+GEMINI_BACKEND = "layer"
+
+# Komutlar `sh -c` ile çalışır; ~ ve $HOME'u kabuk açar.
+[startup]
+commands = [
+    "hyprpaper",
+    "ags-rs",
+    "~/.config/ags-gemini/scripts/autostart.sh",
+    "nm-applet",
+]
+
+# ---------------------------------------------------------------- Kısayollar
+# key    : SUPER/SHIFT/CTRL/ALT + keysym adı | code:N | mouse:272 | wheel_up | wheel_down
+#          code:N, XKB tuş kodudur (evdev kodu + 8), Hyprland'dakiyle aynıdır.
+# repeat : tuş basılı tutulurken yinele      locked : ekran kilitliyken de çalış
+# Aynı tuşa birden çok [[bind]] verilirse hepsi sırayla çalışır.
+
+[[bind]]
+key = "SUPER+Q"
+action = "exec"
+arg = "ghostty"
+
+[[bind]]
+key = "SUPER+C"
+action = "close"
+
+[[bind]]
+key = "SUPER+M"
+action = "quit"
+
+[[bind]]
+key = "SUPER+E"
+action = "exec"
+arg = "nemo"
+
+[[bind]]
+key = "SUPER+V"
+action = "float"
+
+[[bind]]
+key = "SUPER+R"
+action = "exec"
+arg = "~/.local/bin/jestart"
+
+[[bind]]
+key = "SUPER+P"
+action = "pseudo"
+
+[[bind]]
+key = "SUPER+J"
+action = "togglesplit"
+
+[[bind]]
+key = "SUPER+T"
+action = "exec"
+arg = "zen-browser"
+
+[[bind]]
+key = "SUPER+L"
+action = "exec"
+arg = "~/wallpapers/wallpaperscript.sh"
+
+# SUPER+F bilerek iki kez bağlı (Hyprland ayarından olduğu gibi taşındı): hem tam ekran
+# yapar hem Gemini'yi başlatır. Birini istemiyorsanız o [[bind]] bloğunu silin.
+[[bind]]
+key = "SUPER+F"
+action = "fullscreen"
+
+[[bind]]
+key = "SUPER+F"
+action = "exec"
+arg = "Gemini"
+
+# SUPER+S de iki kez bağlı: hem ekran görüntüsü alır hem özel çalışma alanını açıp kapatır.
+[[bind]]
+key = "SUPER+S"
+action = "exec"
+arg = "hyprshot -m output -o ~/ekranresmikayıtları"
+
+[[bind]]
+key = "SUPER+S"
+action = "togglespecial"
+arg = "magic"
+
+[[bind]]
+key = "SUPER+SHIFT+S"
+action = "movetospecial"
+arg = "magic"
+
+# Gemini aç/kapa. Türkçe klavyede i / ı / İ / I ayrı keysym olduğu için altı bağ var ve tek bir
+# tuş basışı bunların birkaçına birden uyar. Betik aç/kapa yaptığından iki kez çalışsa kendini
+# iptal ederdi; jelwindo bir tuş basışında aynı action + arg çiftini yalnızca BİR kez çalıştırır.
+# code:31 = I tuşu, code:48 = İ tuşu (Türkçe Q).
+[[bind]]
+key = "SUPER+i"
+action = "exec"
+arg = "~/.config/ags-gemini/scripts/toggle.sh"
+
+[[bind]]
+key = "SUPER+I"
+action = "exec"
+arg = "~/.config/ags-gemini/scripts/toggle.sh"
+
+[[bind]]
+key = "SUPER+idotless"
+action = "exec"
+arg = "~/.config/ags-gemini/scripts/toggle.sh"
+
+[[bind]]
+key = "SUPER+Iabovedot"
+action = "exec"
+arg = "~/.config/ags-gemini/scripts/toggle.sh"
+
+[[bind]]
+key = "SUPER+code:31"
+action = "exec"
+arg = "~/.config/ags-gemini/scripts/toggle.sh"
+
+[[bind]]
+key = "SUPER+code:48"
+action = "exec"
+arg = "~/.config/ags-gemini/scripts/toggle.sh"
+
+# Odak
+[[bind]]
+key = "SUPER+Left"
+action = "focus"
+arg = "left"
+
+[[bind]]
+key = "SUPER+Right"
+action = "focus"
+arg = "right"
+
+[[bind]]
+key = "SUPER+Up"
+action = "focus"
+arg = "up"
+
+[[bind]]
+key = "SUPER+Down"
+action = "focus"
+arg = "down"
+
+# Çalışma alanları: SUPER+1..0 geçer, SUPER+SHIFT+1..0 etkin pencereyi taşır
+[[bind]]
+key = "SUPER+1"
+action = "workspace"
+arg = "1"
+
+[[bind]]
+key = "SUPER+2"
+action = "workspace"
+arg = "2"
+
+[[bind]]
+key = "SUPER+3"
+action = "workspace"
+arg = "3"
+
+[[bind]]
+key = "SUPER+4"
+action = "workspace"
+arg = "4"
+
+[[bind]]
+key = "SUPER+5"
+action = "workspace"
+arg = "5"
+
+[[bind]]
+key = "SUPER+6"
+action = "workspace"
+arg = "6"
+
+[[bind]]
+key = "SUPER+7"
+action = "workspace"
+arg = "7"
+
+[[bind]]
+key = "SUPER+8"
+action = "workspace"
+arg = "8"
+
+[[bind]]
+key = "SUPER+9"
+action = "workspace"
+arg = "9"
+
+[[bind]]
+key = "SUPER+0"
+action = "workspace"
+arg = "10"
+
+[[bind]]
+key = "SUPER+SHIFT+1"
+action = "movetoworkspace"
+arg = "1"
+
+[[bind]]
+key = "SUPER+SHIFT+2"
+action = "movetoworkspace"
+arg = "2"
+
+[[bind]]
+key = "SUPER+SHIFT+3"
+action = "movetoworkspace"
+arg = "3"
+
+[[bind]]
+key = "SUPER+SHIFT+4"
+action = "movetoworkspace"
+arg = "4"
+
+[[bind]]
+key = "SUPER+SHIFT+5"
+action = "movetoworkspace"
+arg = "5"
+
+[[bind]]
+key = "SUPER+SHIFT+6"
+action = "movetoworkspace"
+arg = "6"
+
+[[bind]]
+key = "SUPER+SHIFT+7"
+action = "movetoworkspace"
+arg = "7"
+
+[[bind]]
+key = "SUPER+SHIFT+8"
+action = "movetoworkspace"
+arg = "8"
+
+[[bind]]
+key = "SUPER+SHIFT+9"
+action = "movetoworkspace"
+arg = "9"
+
+[[bind]]
+key = "SUPER+SHIFT+0"
+action = "movetoworkspace"
+arg = "10"
+
+# Tekerlekle var olan çalışma alanları arasında gezin. Hyprland'ın "mouse_down" adı aslında
+# tekerleğin YUKARI (ileri) çevrilmesidir; alışılan yön korunsun diye wheel_up = e+1.
+[[bind]]
+key = "SUPER+wheel_up"
+action = "workspace"
+arg = "e+1"
+
+[[bind]]
+key = "SUPER+wheel_down"
+action = "workspace"
+arg = "e-1"
+
+# Fareyle taşı (sol tuş) ve boyutlandır (sağ tuş)
+[[bind]]
+key = "SUPER+mouse:272"
+action = "movemouse"
+
+[[bind]]
+key = "SUPER+mouse:273"
+action = "resizemouse"
+
+# Ses ve parlaklık
+[[bind]]
+key = "XF86AudioRaiseVolume"
+action = "exec"
+arg = "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"
+repeat = true
+locked = true
+
+[[bind]]
+key = "XF86AudioLowerVolume"
+action = "exec"
+arg = "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
+repeat = true
+locked = true
+
+[[bind]]
+key = "XF86AudioMute"
+action = "exec"
+arg = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+repeat = true
+locked = true
+
+[[bind]]
+key = "XF86AudioMicMute"
+action = "exec"
+arg = "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
+repeat = true
+locked = true
+
+[[bind]]
+key = "XF86MonBrightnessUp"
+action = "exec"
+arg = "brightnessctl -e4 -n2 set 5%+"
+repeat = true
+locked = true
+
+[[bind]]
+key = "XF86MonBrightnessDown"
+action = "exec"
+arg = "brightnessctl -e4 -n2 set 5%-"
+repeat = true
+locked = true
+
+# Oynatıcı (playerctl gerekir)
+[[bind]]
+key = "XF86AudioNext"
+action = "exec"
+arg = "playerctl next"
+locked = true
+
+[[bind]]
+key = "XF86AudioPause"
+action = "exec"
+arg = "playerctl play-pause"
+locked = true
+
+[[bind]]
+key = "XF86AudioPlay"
+action = "exec"
+arg = "playerctl play-pause"
+locked = true
+
+[[bind]]
+key = "XF86AudioPrev"
+action = "exec"
+arg = "playerctl previous"
+locked = true
+
+# ------------------------------------------------------------ Pencere kuralları
+# app_id / title: yalnızca ^ $ .* ve \. desteklenir; ^ $ yoksa metnin içinde aranır.
+# Hyprland'daki "suppress maximize", XWayland sürükleme ve gemini-sidebar animasyon kurallarının
+# karşılığı yoktur: jelwindo'da animasyon ve XWayland bulunmaz.
+
+[[rule]]                    # Hyprland'daki konum (20, alttan 120) desteklenmez, yalnızca yüzer açılır
+app_id = "^hyprland-run$"
+float = true
+
+[[rule]]
+app_id = "^jetbrains-rider$"
+opacity = 0.85
+
+[[rule]]
+app_id = "^code$"
+opacity = 0.8
+
+[[rule]]
+title = "^gemini-popup$"
+float = true
+pin = true
+border = false
+
+[[rule]]
+app_id = "^steam_app_3224770$"
+fullscreen = true

@@ -1,0 +1,9 @@
+[package]
+name = "jw-backend"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+jw-sys = { path = "../sys" }
+jw-wire = { path = "../wire" }

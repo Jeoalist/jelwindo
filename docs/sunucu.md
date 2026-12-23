@@ -1,0 +1,131 @@
+# Sunucu (`crates/jelwindo`)
+
+Bütün crate'leri birleştiren compositor. Ayrıntılar: pano ve sürükle-bırak `sunucu-pano.md`, IPC bağlantısı ve ekran
+görüntüsü `sunucu-ipc-ekran.md`, testler `testler.md`.
+
+> Gerçek ekranda iki kez çalıştırıldı (aşağıda "Donanım denemesi"). Öteki sonuçların hepsi headless ya da özel bir
+> weston içindedir.
+
+## Modüller
+
+| Dosya | İş |
+|---|---|
+| `main.rs` | komut satırı, panik kancası, arka uç seçimi, GPU açma |
+| `state.rs` | `Server`, epoll döngüsü, `settle()`, zamanlayıcılar, ortam aktarımı |
+| `client.rs` | istemciler, nesne tablosu, global'ler, istek dağıtımı, hata ve kopma |
+| `compositor.rs`, `buffer.rs` | yüzey durumu, subsurface; shm, dmabuf, tek piksel tampon, bırakma zamanı |
+| `xdg.rs`, `layer.rs`, `lock.rs`, `foreign.rs` | pencere/popup, katmanlar, oturum kilidi, pencere listesi |
+| `wm.rs` | döşeme, çalışma alanları, odak geçmişi, kurallar, fareyle taşıma |
+| `output.rs` | çıktılar, ölçek, takma/çıkarma |
+| `seat.rs`, `input.rs` | odak, imleç kısıtları, boşta kalma; tuşlar, kısayollar, fare, kaydırma |
+| `scene.rs`, `render.rs`, `cursor.rs` | çizim listesi, GPU/CPU çizimi ve kare zamanlaması, imleç |
+| `data.rs`, `screencopy.rs`, `ipcglue.rs` | pano/DnD, ekran görüntüsü, `jw_ipc::Host` |
+| `log.rs` | stderr + `$XDG_STATE_HOME/jelwindo/jelwindo.log` (önceki: `.log.old`) |
+
+## Nasıl çalışır
+
+- İstekler yalnızca durumu değiştirip "kirli" işareti koyar. Döngü sonunda `settle()` sırayla: yerleşim → klavye odağı →
+  imleç altı → çizim → ekran kopyaları → IPC → soketleri boşalt → zamanlayıcı. İş yoksa uyanma da yoktur.
+- `scene.rs` tek bir liste üretir; çizim de fare isabeti de ondan gelir, görünen ile tıklanan ayrışmaz. Hasar, önceki
+  listeyle fark alınarak bulunur. Kilitliyken listede yalnızca siyah zemin, kilit yüzeyleri ve imleç vardır.
+- Çizim sırası: doğrudan tarama → GPU → CPU. GPU hedefi önce `import_fb` ile denenir, olmazsa LINEAR, o da olmazsa CPU.
+  GPU kaybında en çok 3 kez yeniden açılır, sonra CPU'ya geçilir.
+- Tampon, onu kullanan kare `Presented` olunca bırakılır; kare geri çağrıları da o anda, yalnızca görünen yüzeylere gider.
+- 1 sn içinde `Presented` gelmezse bekçi günlüğe yazıp tümünü yeniden çizer; tekrarlarsa GPU bırakılır.
+- Döşeme değişince eski kare, istemciler yeni boyutu verene ya da 150 ms dolana kadar tutulur.
+- Ölçek 1.5'te kenarlar tek işlevle (`wm::px`) yuvarlanır; istemci tam boyutu verdiyse ölçekleme yapılmaz.
+
+## Her zaman çalışan tuşlar
+
+| Tuş | Etki |
+|---|---|
+| Ctrl+Alt+F1..F12 | VT geçişi; kilitliyken, bozuk ayarda, kısayol durdurucu varken de |
+| Ctrl+Alt+Backspace | acil çıkış; **kilitliyken çalışmaz**, yoksa oturum parolasız kalırdı |
+| SUPER+SHIFT+Esc | kısayol durdurucuyu (ör. tema'nın tuş yakalaması) kapatır |
+
+## Protokoller
+
+| Arayüz | Sürüm | Durum |
+|---|---|---|
+| `wl_compositor`, `wl_subcompositor`, `wl_shm` | 6, 1, 2 | tamam |
+| `zwp_linux_dmabuf_v1` | 5 (aygıt bilinmiyorsa 3) | yalnızca GPU çiziminde duyurulur |
+| `wl_seat`, `wl_output`, `zxdg_output_manager_v1` | 9, 4, 3 | dokunmatik ekran yok |
+| `wl_data_device_manager`, birincil seçim, ext/wlr veri denetimi | 3, 1, 1, 2 | tamam |
+| `xdg_wm_base`, `zxdg_decoration_manager_v1` | 6, 1 | sunucu tarafı süsleme: yalnızca kenarlık |
+| `org_kde_kwin_server_decoration_manager` | 1 | GTK (ghostty, nemo) bunu kullanır; yanıt her zaman "sunucu", başlık çubuğu çizilmez |
+| `wp_viewporter`, `wp_fractional_scale_manager_v1`, tek piksel tampon | 1 | tamam |
+| `wp_presentation`, `wp_cursor_shape_manager_v1` | 2, 2 | tamam |
+| `zwlr_layer_shell_v1` | 5 | tamam |
+| `zwlr_screencopy_manager_v1` | 3 | yalnızca shm |
+| `ext_session_lock_manager_v1` | 1 | kilit programı ölse de kilitli kalır |
+| `xdg_activation_v1`, `zwp_idle_inhibit_manager_v1`, `ext_idle_notifier_v1` | 1, 1, 2 | otomatik testi yok |
+| imleç kısıtları, göreli imleç, imleç hareketleri | 1, 1, 3 | otomatik testi yok |
+| `zwlr_foreign_toplevel_manager_v1`, `zwp_keyboard_shortcuts_inhibit_manager_v1`, `wl_fixes` | 3, 1, 1 | otomatik testi yok |
+
+Yok: `xdg_toplevel_icon`, XWayland, ekran paylaşımı.
+
+## Tasarım kararları
+
+- Kimlikler yeniden kullanılmaz; ölmüş nesneye bakan kod yalnızca `None` görür.
+- `auto`, `WAYLAND_DISPLAY` ya da `WAYLAND_SOCKET` varken asla DRM açmaz.
+- systemd/D-Bus ortamına yalnızca DRM'de dokunulur. `jelwindo-session` ile açıldıysa (`JELWINDO_SESSION=1`) aktarma ve temizlik
+  betiğin işidir. Doğrudan açıldıysa, başka grafik oturum varsa ya da yöneticide `WAYLAND_DISPLAY`/`DISPLAY` duruyorsa aktarılmaz.
+- Bozuk ayar açılışı engellemez, yerleşik ayar kullanılır. Yenilemede başlangıç komutları yeniden çalışmaz.
+- `RLIMIT_NOFILE` yalnızca sunucuda yükseltilir, çocuklarda geri alınır.
+
+## Günlükte ne var (info düzeyi)
+
+- Açılışta: KMS yolu (atomic/legacy), donanım imleci boyutu, bulunan her giriş aygıtı ve türü, imlecin donanım mı yazılım mı olduğu.
+- `VT n'e geçiliyor`, `oturum duraklatıldı`, `oturum sürüyor`; dönüşte geri gelen aygıtlar yeniden listelenir.
+- Geç kareler: çizime başlandıktan 1,5 kare süresinden sonra ekrana çıkanlar, en çok 10 sn'de bir satır. Çıkışta her
+  çıktı için toplam. Ekrana hiç çıkmayan kare ayrıca bekçi uyarısı verir. Headless'ta süre gönderimden sayılır.
+- Arka ucun hata iletileri (`jw-backend: ...`) yalnızca stderr'e gider; `ilk-deneme.sh` ve `jelwindo-session` onu da kaydeder.
+
+## Donanım denemesi (23 Aralık 2026, 15:41, `yedek/deneme-154143.log`)
+
+`scripts/ilk-deneme.sh`, 120 sn, logind + DRM. Kullanıcı düzgün çalıştığını bildirdi. Günlüğe göre:
+
+- eDP-2 1920x1200@144 Hz, ölçek 1.5; Intel (RPL-P) GPU ile çizim. Bekçi, GPU ya da başka bir jelwindo uyarısı yok.
+- Kısayollar çalıştı: ghostty (8 kez), jestart, zen, firefox ve tema açıldı, ghostty ve zen pencereleri kapandı.
+  hyprpaper ve ags-rs başladı.
+- `--exit-after` süresinde ve düzenli kapandı. Sondaki "Lost connection" iletileri bu kapanıştandır.
+- GTK iki kez "Duplicate call to gdk_frame_timings_presented" uyarısı verdi (7 ve 14 ms, yani 1 ve 2 kare fark).
+  Nedeni araştırılmadı, görünür etkisi bildirilmedi.
+- **Günlükten anlaşılmayanlar:** giriş aygıtları, touchpad, donanım imleci, atomic/legacy ve geç kareler o sürümde
+  yazılmıyordu. VT geçişi satırı yok.
+- Sorun: ghostty kendi başlık çubuğunu çiziyordu. KDE süsleme protokolüyle giderildi (headless'ta görüldü, donanımda değil).
+
+İkinci deneme (15:50, `yedek/deneme-155031.log`) **hâlâ eski sürümleydi** (KDE süslemesi ve yeni günlük satırları yok): art arda
+en çok 11 ghostty açılıp kapatıldı, uyarı yok. Ctrl+Alt+F2 ile VT 2'ye geçildi; jelwindo arka plandayken süresi dolunca düzenli
+kapandı. jelwindo'ya geri dönüş denenmedi.
+
+## Bilinen eksikler
+
+- **`--renderer cpu` ile hyprpaper açılmaz** ("Missing protocols"). GPU ile aradaki tek global farkı dmabuf'tur; neden büyük
+  olasılıkla odur. GPU kaybedilip CPU'ya düşülürse de duvar kâğıdı gidebilir.
+- dmabuf ile verilen imleç görüntüsü yerine ok gösterilir.
+- Kilitliyken VT'ye dönüşte DRM çok kısa süre son kareyi gösterebilir (koddan çıkarım, denenmedi).
+- zen'in ilk açılış (karşılama) penceresi boyutunu kendisi sabitler, karoda kırpılır. Normal penceresi doğru yerleşir.
+
+## Çalıştırılan denetimler (23 Aralık 2026)
+
+| Ne | Sonuç |
+|---|---|
+| `cargo test --workspace` | tümü geçti |
+| `scripts/dene-uygulamalar.sh -r gpu` | ghostty, nemo, jestart, ags-rs, hyprpaper, zen açıldı; grim ve pano doğru; görüntülere bakıldı |
+| `scripts/dene-uygulamalar.sh -r cpu` | hyprpaper dışında aynı |
+| nemo sağ tık menüsü, SUPER+fare ile boyutlandırma/taşıma, özel alan, üç parmak kaydırma, tam ekran | doğru (headless, IPC girdisiyle) |
+| ghostty (`background-opacity = 0.2`) duvar kâğıdı üstünde | başlık çubuğu yok, arka plan saydam |
+| nemo, zen, jestart, zenity, pavucontrol, tema | doğru; nemo ve pavucontrol başlıksız, tema kendi araç çubuğunu ve düğmelerini korur |
+| hyprlock | kilitledi, tuşları aldı; `kill -9` sonrası siyah ve kilitli; ikinci hyprlock devraldı, `SIGUSR1` ile açıldı |
+| Ctrl+Alt+F3/F4/F12: bozuk ayar, kilitli, kilit programı ölmüş | üçünde de geçiş istendi (headless; gerçek VT değil) |
+| Ctrl+Alt+Backspace | kilitliyken etkisiz, açıkken temiz çıkış |
+| `--exit-after`: istemcisiz ve kilitliyken | süresinde, kod 0 |
+| Özel weston içinde `jelwindo` (seçeneksiz) | iç içe açıldı; GPU (NVIDIA) görüntüsü doğru |
+| Aynı yerde `weston-simple-egl -f -o` | doğrudan taramaya geçti (günlükten; pikseline bakılmadı) |
+| Üst compositor kapanınca | düzgün çıkış |
+| Boşta, istemcisiz, 5 sn | 0 CPU tick, 0 uyanma |
+| Boşta, çubuk + duvar kâğıdı + 3 pencere, 5 sn | yaklaşık 7 tick, 29 uyanma (ara sürümde ölçüldü) |
+
+**Denenmeyen:** donanımda jelwindo'ya VT dönüşü, uyku/kapak, `jelwindo-session`'ın kendisi, çoklu ekran ve
+takma/çıkarma, GPU kaybı, bekçinin tetiklenmesi, parola ile kilit açma.
