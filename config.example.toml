@@ -105,30 +105,22 @@ key = "SUPER+T"
 action = "exec"
 arg = "zen-browser"
 
-# SUPER+F bilerek iki kez bağlı (Hyprland ayarından olduğu gibi taşındı): hem tam ekran
-# yapar hem Gemini'yi başlatır. Birini istemiyorsanız o [[bind]] bloğunu silin.
 [[bind]]
 key = "SUPER+F"
 action = "fullscreen"
 
-[[bind]]
-key = "SUPER+F"
-action = "exec"
-arg = "Gemini"
-
-# SUPER+S de iki kez bağlı: hem ekran görüntüsü alır hem özel çalışma alanını açıp kapatır.
 [[bind]]
 key = "SUPER+S"
 action = "exec"
 arg = "hyprshot -m output -o ~/ekranresmikayıtları"
 
 [[bind]]
-key = "SUPER+S"
+key = "SUPER+Z"
 action = "togglespecial"
 arg = "magic"
 
 [[bind]]
-key = "SUPER+SHIFT+S"
+key = "SUPER+SHIFT+Z"
 action = "movetospecial"
 arg = "magic"
 

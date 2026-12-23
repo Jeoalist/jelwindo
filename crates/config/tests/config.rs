@@ -16,7 +16,7 @@ fn syntax_line(text: &str) -> u32 {
 fn default_config_carries_the_users_setup() {
     let (c, w) = ok(DEFAULT_CONFIG);
     assert_eq!(w, []);
-    assert_eq!(c.binds.len(), 58);
+    assert_eq!(c.binds.len(), 57);
     assert_eq!(c.rules.len(), 5);
     assert_eq!(c.startup.len(), 3);
     assert!(!DEFAULT_CONFIG.contains("/home/jeo"));
@@ -29,8 +29,9 @@ fn default_config_carries_the_users_setup() {
         let t = Trigger::parse(key).unwrap();
         c.binds.iter().filter(|b| b.trigger == t).map(|b| &b.action).collect()
     };
-    assert_eq!(on("SUPER+F"), [&Action::Fullscreen, &Action::Exec("Gemini".into())]);
-    assert_eq!(on("SUPER+S").len(), 2);
+    assert_eq!(on("SUPER+F"), [&Action::Fullscreen]);
+    assert_eq!(on("SUPER+S").len(), 1);
+    assert_eq!(on("SUPER+Z").len(), 1);
     assert_eq!(on("SUPER+M"), [&Action::Quit]);
     assert_eq!(on("SUPER+0"), [&Action::Workspace(WorkspaceTarget::Id(10))]);
     assert_eq!(on("SUPER+wheel_up"), [&Action::Workspace(WorkspaceTarget::Existing(1))]);
@@ -45,8 +46,8 @@ fn gemini_binds_dedupe_to_one() {
     assert_eq!(toggles.clone().count(), 6);
     assert_eq!(dedupe_binds(toggles).len(), 1);
     // Farklı eylemler korunur.
-    let f = c.binds.iter().filter(|b| b.trigger == Trigger::parse("SUPER+F").unwrap());
-    assert_eq!(dedupe_binds(f).len(), 2);
+    let (c, _) = ok("[[bind]]\nkey = \"SUPER+F\"\naction = \"fullscreen\"\n[[bind]]\nkey = \"SUPER+F\"\naction = \"exec\"\narg = \"x\"\n");
+    assert_eq!(dedupe_binds(c.binds.iter()).len(), 2);
 }
 
 #[test]
@@ -189,7 +190,7 @@ fn load_paths() {
     let dir = std::env::temp_dir().join(format!("jw-config-test-{}", std::process::id()));
     let file = dir.join("sub/config.toml");
     let (c, w) = Config::load_or_create(&file).unwrap();
-    assert!(w.is_empty() && c.binds.len() == 58);
+    assert!(w.is_empty() && c.binds.len() == 57);
     std::fs::write(&file, b"a = 1\n\xff").unwrap();
     // Var olan dosya ezilmez.
     assert!(matches!(Config::load_or_create(&file), Err(LoadError::Syntax { line: 2, .. })));
