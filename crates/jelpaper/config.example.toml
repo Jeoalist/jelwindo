@@ -1,0 +1,14 @@
+# jelpaper ayarı: ~/.config/jelpaper/config.toml
+# Kaydedince anında uygulanır. Dosya yoksa duvar kağıdı ~/.config/hypr/hyprpaper.conf'tan okunur.
+
+pause_on_battery = true     # pildeyken videoyu durdur (son kare ekranda kalır)
+max_fps = 0                 # video için üst sınır; 0 = sınırsız
+renderer = "auto"           # auto | gpu | cpu
+hwdec = "vaapi"             # mpv'nin hwdec değeri; "no" = her zaman işlemci
+background = "#000000"      # contain kenarları ve saydam resimler
+hyprpaper_compat = true     # "hyprctl hyprpaper ..." ve "pgrep -x hyprpaper" kullanan betikler çalışsın
+
+[[wallpaper]]
+output = "*"                # veya "eDP-2"
+path = "~/wallpapers/ornek.mp4"   # resim veya video
+fit = "cover"               # cover | contain | fill | tile

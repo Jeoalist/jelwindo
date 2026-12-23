@@ -1,0 +1,12 @@
+[package]
+name = "jelpaper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+jw-sys = { path = "../sys" }
+jw-wire = { path = "../wire" }
+jw-render = { path = "../render" }
+jw-gpu = { path = "../gpu" }
+jw-config = { path = "../config" }

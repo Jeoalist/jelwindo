@@ -7,7 +7,7 @@ libinput yok; tek dış parça, çalışma anında yüklenen ekran kartı sürü
 
 **Geliştirme aşamasında, günlük kullanıma hazır değil.**
 
-- Gerçek ekranda yalnızca iki kez, 2'şer dakika çalıştırıldı. VT'den geri dönüş donanımda denenmedi; ayrıntı
+- Gerçek donanımda tek bir dizüstünde (Intel + NVIDIA) denendi; SDDM'den oturum olarak açılıyor. Ayrıntı
   [docs/sunucu.md](docs/sunucu.md)'de.
 - Tek ekran kartı kullanılır: diğer karta (ör. NVIDIA) bağlı monitörler yanmaz.
 - XWayland ve ekran paylaşımı portalı yok.
@@ -25,6 +25,11 @@ jelwindo --exit-after 120    # 2 dakika sonra kendiliğinden kapanır
 - Animasyon, bulanıklık, gölge ve yuvarlak köşe bilerek yok
 - Kaydedildiği an uygulanan tek ayar dosyası: `~/.config/jelwindo/config.toml` ([örnek](config.example.toml))
 - `hyprctl` ve Hyprland IPC'si kullanan araçlarla uyum (`keyword` ve genel Lua hariç; [docs/ipc.md](docs/ipc.md))
+
+## jelpaper
+
+Aynı depoda, resim ve video duvar kağıdı gösteren ayrı bir program: `cargo build --release -p jelpaper`,
+`jelpaper set YOL`. Çözme işini çalışma anında yüklenen libmpv yapar. Ayrıntı: [docs/jelpaper.md](docs/jelpaper.md).
 
 ## Geliştirme
 

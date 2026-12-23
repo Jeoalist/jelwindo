@@ -3,6 +3,17 @@
 version = 4
 
 [[package]]
+name = "jelpaper"
+version = "0.1.0"
+dependencies = [
+ "jw-config",
+ "jw-gpu",
+ "jw-render",
+ "jw-sys",
+ "jw-wire",
+]
+
+[[package]]
 name = "jelwindo"
 version = "0.1.0"
 dependencies = [

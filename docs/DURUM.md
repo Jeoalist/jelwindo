@@ -4,7 +4,7 @@
 
 ## Biten crate'ler (subagent raporlarına göre testleri geçiyor)
 sys, wire, backend, render, gpu, config, xkb, layout, ipc; ayrıca `scripts/`, `session/`, `kurulum.md`
-ve tema'daki Jelwindo desteği (`~/Projeler/tema`, commit edilmedi; önceki hali `yedek/tema-onceki`).
+ve [tema](https://github.com/Jeoalist/tema)'daki Jelwindo desteği. `jelpaper` (resim/video duvar kağıdı) da bitti: `jelpaper.md`.
 DRM, logind, GPU ve giriş 23 Aralık 2026'da gerçek ekranda iki kez 120 sn çalıştı (`sunucu.md`, "Donanım denemesi").
 
 ## Sunucu
@@ -12,9 +12,8 @@ DRM, logind, GPU ve giriş 23 Aralık 2026'da gerçek ekranda iki kez 120 sn ça
 denenmeyenler: `sunucu.md`.
 
 ## Sıradaki adım
-Yeni sürümle TTY denemesi (`scripts/ilk-deneme.sh`, kullanıcı çalıştırır): ghostty'de başlık çubuğunun gittiği, Ctrl+Alt+Fn ile
-gidip jelwindo'ya geri dönme, touchpad. Günlük artık aygıtları, KMS yolunu, oturum geçişlerini ve geç kareleri yazar.
-`crates/jelpaper` yarım, ajanı duraklatıldı.
+SDDM'den jelwindo oturumu açıldı ve kullanılıyor. Bakılacaklar: günlükte 10 saniyede 30-40 geç kare (yaklaşık 11 ms, 144 Hz'de
+bir yenileme), VT'den geri dönüş, touchpad ayarı, nm-applet ve Gemini paneli.
 
 ## Sunucunun uyması gereken notlar
 - İstemcinin bağlandığı sürümden yeni olay gönderme (`Message::since`); libwayland istemcisi kapanır.
