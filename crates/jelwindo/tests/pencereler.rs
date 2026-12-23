@@ -421,9 +421,11 @@ fn kde_decoration_is_always_server_side() {
     c.req(m, &mgr::INTERFACE, mgr::req::CREATE, &[Arg::NewId(d), Arg::Object(surf)]);
     s.wait("ilk kip", || c.count(d, "mode") == 1);
     for want in [deco::mode::CLIENT, deco::mode::NONE, 99] {
-        let n = c.count(d, "mode");
         c.req(d, &deco::INTERFACE, deco::req::REQUEST_MODE, &[Arg::Uint(want)]);
-        s.wait("yanıt", || c.count(d, "mode") == n + 1);
+        let cb = c.sync();
+        s.wait("istek işlendi", || c.has(cb, "done"));
+        // Yanıt verilirse zen ile sonsuz döngü oluşur.
+        assert_eq!(c.count(d, "mode"), 1);
         assert_eq!(c.last(d, "mode", |e| e.u(0)), Some(deco::mode::SERVER));
     }
     c.req(d, &deco::INTERFACE, deco::req::RELEASE, &[]);

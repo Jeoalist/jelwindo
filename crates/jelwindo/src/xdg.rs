@@ -751,21 +751,14 @@ impl Server {
         if op == proto::org_kde_kwin_server_decoration_manager::req::CREATE {
             let n = a.uint();
             self.new_obj(c, n, &proto::org_kde_kwin_server_decoration::INTERFACE, 1, Obj::KdeDecoration);
-            self.kde_decoration_mode(c, n);
+            use proto::org_kde_kwin_server_decoration::{ev, mode};
+            self.ev(c, n, ev::MODE, &[Arg::Uint(mode::SERVER)]);
         }
     }
 
-    /// `request_mode` ne isterse istesin yanıt sunucu taraflıdır; her isteğe tek yanıt, döngü olmaz.
-    pub fn kde_decoration_req(&mut self, c: Cid, id: u32, op: u16) {
-        if op == proto::org_kde_kwin_server_decoration::req::REQUEST_MODE {
-            self.kde_decoration_mode(c, id);
-        }
-    }
-
-    fn kde_decoration_mode(&mut self, c: Cid, id: u32) {
-        use proto::org_kde_kwin_server_decoration::{ev, mode};
-        self.ev(c, id, ev::MODE, &[Arg::Uint(mode::SERVER)]);
-    }
+    /// `request_mode` yanıtsız kalır: kip oluştururken bildirildi ve hiç değişmez. Firefox/zen her `mode` olayına yeni
+    /// istekle karşılık verir; yanıtlamak iki tarafı da tam hızda dönen bir döngüye sokar.
+    pub fn kde_decoration_req(&mut self, _c: Cid, _id: u32, _op: u16) {}
 
     // ---- xdg-activation ----
 
