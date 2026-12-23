@@ -10,6 +10,7 @@
 - **Jelwindo sayfası** (`tema --page jelwindo`): general, colors, input, touchpad, cursor, `[[output]]`, `[[bind]]`, `[[rule]]`,
   env ve startup. Listelerde ekleme, düzenleme, silme var. Türkçe ve İngilizce.
 - **Tuş yakalama**: "Yakala"ya basıp tuşlara basınca config yazımı üretilir.
+- **"Pencere kenarlıkları" anahtarı** ("Genel" grubunun başında): kapatınca `border_size = 0`, açınca önceki kalınlık yazılır.
 - `tema` zaten açıkken `tema --page <ad>` artık açık pencerede o sayfaya geçer (önceden sayfa isteği yok sayılıyordu).
 - Sekme sayısı 6'yı geçince 1400 sp'den dar pencerede sekme adları simgenin altına iner; yoksa kısalıyorlardı.
 
@@ -32,6 +33,24 @@
   Türkçe düzende `I`, `ı` tuşunun Shift'lisidir. Adı olmayan tuş `code:N` olur (XKB kodu).
 - Yakalama sırasında pencere yöneticisinden `keyboard-shortcuts-inhibit` ile kendi kısayollarını durdurması istenir.
 
+## Kenarlık anahtarı
+
+- Şemada yeni anahtar yok; dosyaya yalnızca `[general] border_size` yazılır, o da "Kaydet"e basınca.
+- Anahtar ile "Kenarlık kalınlığı" satırı iki yönlü bağlıdır: kalınlık 0 olunca anahtar kapanır. Kapalıyken kalınlık satırı ve kenarlık
+  renkleri devre dışı kalır. Gizlenmezler: gizlenince art arda "−" basışı alttaki satıra gidiyordu.
+- Son sıfırdan büyük kalınlık sayfa açık kaldıkça hatırlanır (dosya dışarıdan değişse de); bilinmiyorsa 1. Mantık: `jelwindo_conf::BorderToggle`.
+- "−" ile 3'ten 0'a inildiyse hatırlanan değer 1'dir (son görülen).
+
+### jelwindo tarafı
+
+- jw-config 0'ı kabul eder (`0..=50`). Döşenen, yüzen ve tam ekran pencerelerde 0 iken çizgi de ondan kalan boşluk da yok.
+- **Düzeltilen sunucu hatası** (`crates/jelwindo/src/wm.rs`, `state.rs`): kalınlık çalışırken değişince yüzen pencerenin dikdörtgeni eski
+  kenarlığı içermeye devam ediyordu; pencere kenara taşınınca eski kalınlığın iki katı kadar kayık duruyordu. Kurulu ikili bunu içermez,
+  jelwindo'nun yeniden kurulup oturumun yeniden açılması gerekir. Anahtar eski ikiliyle de çalışır.
+- Test: `cargo test -p jelwindo --test pencereler border_zero` (düzeltmeden önce düştü; CPU ve GPU ile geçti).
+- 1.5 ölçekte GTK pencerelerinin sağ/alt kenarında, genişlik yarım piksele denk gelirse çok soluk 1 piksellik bir ton farkı kalabilir.
+  Kenarlık açıkken de var; tam piksel dolduran `weston-simple-shm`'de yok.
+
 ## hyprctl / hyprpaper bağımlılığı
 
 - `hyprctl reload` başarısızsa Hyprland hedefi hata vermez, "yazıldı (Hyprland çalışmıyor)" der.
@@ -53,7 +72,9 @@
 
 ## Testler
 
-- `cargo test`: 22 geçti, 0 kaldı (16'sı yeni). `cargo build`: uyarısız.
+- `cargo test`: 24 geçti, 0 kaldı. `cargo build --release`: uyarısız.
+- Kenarlık anahtarı, `scripts/test-env.sh` içinde headless jelwindo'da (1920x1200, ölçek 1.5) çalışan tema ile denendi: 3 → 0 → 3,
+  her kayıtta canlı yenileme; döşenen, yüzen ve tam ekran görüntüleri piksel piksel bakıldı. Kalınlık satırı fare ile 0'a indirildi.
 - Sahte `HOME` + `TEMA_NO_EXEC=1` ile `tema --apply nord`: örnek dosyada yalnızca iki renk satırı değişti. Bozuk dosyada çıkış
   kodu 1, dosya aynı kaldı. Dosya yokken hedef atlandı.
 - Sahte, hata veren `hyprctl` ile ve `hyprctl` hiç yokken `tema --apply nord`: çıkış kodu 0.
@@ -66,7 +87,7 @@
 
 ## Bilinen eksikler
 
-- jelwindo altında **denenmedi**: sunucu henüz yok. hyprpaper değişiklikleri de gerçek hyprpaper ile çalıştırılmadı.
+- jelwindo altında yalnızca kenarlık anahtarı ve kaydetme, headless denendi. hyprpaper değişiklikleri de gerçek hyprpaper ile çalıştırılmadı.
 - Tuş yakalama Wayland'da ve kısayol durdurma (inhibit) gerçek bir pencere yöneticisinde denenmedi.
 - Sunucu, Shift'li kısayolları Shift'siz keysym ile de eşleştirmeli (`base_keysym`); yoksa yakalanan `SUPER+SHIFT+1` çalışmaz.
 - Fare düğmesi ve tekerlek yakalanmaz, elle yazılır (`SUPER+mouse:272`, `SUPER+wheel_up`).

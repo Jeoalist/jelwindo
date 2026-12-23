@@ -901,11 +901,29 @@ impl Server {
 
     /// Yalnızca görünüm kuralları sonradan uygulanır; yüzme/alan kuralları açılışta bir kez işler.
     pub fn reapply_rules(&mut self) {
+        self.reapply_rules_from(self.cfg.general.border_size);
+    }
+
+    /// `old_bs`: pencerelerin şu anki dikdörtgenlerinin içerdiği kenarlık kalınlığı.
+    pub fn reapply_rules_from(&mut self, old_bs: i32) {
+        let bs = self.cfg.general.border_size;
         let mut changed = false;
         for w in self.wins.values_mut().filter(|w| w.mapped) {
             let r = self.cfg.rules_for(&w.app_id, &w.title);
+            let before = if w.border { old_bs } else { 0 };
             if (w.opacity, w.border) != (r.opacity as f32, r.border) {
                 (w.opacity, w.border) = (r.opacity as f32, r.border);
+                changed = true;
+            }
+            // Yüzen dikdörtgen kenarlığı içerir; içerik boyutu değişmediğinden commit gelip düzeltmez.
+            let d = 2 * (if w.border { bs } else { 0 } - before);
+            if d != 0 {
+                if w.floating {
+                    (w.rect.w, w.rect.h) = (w.rect.w + d, w.rect.h + d);
+                }
+                if let Some(f) = &mut w.float_rect {
+                    (f.w, f.h) = (f.w + d, f.h + d);
+                }
                 changed = true;
             }
         }

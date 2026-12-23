@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # İlk TTY denemesi. Hyprland başka bir TTY'de açık kalabilir: kendi D-Bus'ı ve çalışma dizini olduğu için
-# ags-rs, ghostty ve nemo oradaki örneklere bağlanmaz. Kurulum yapmaz, ~/.config'e jelwindo ayarı yazmaz.
+# ags-rs, ghostty ve nemo oradaki örneklere bağlanmaz. Kurulum yapmaz, ~/.config'e bir şey yazmaz.
 #   scripts/ilk-deneme.sh [ek jelwindo seçenekleri]     süre: SURE=120
 set -u
 if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
@@ -16,10 +16,25 @@ for s in pipewire-0 pipewire-0-manager pulse; do [ -e "$asil/$s" ] && ln -s "$as
 # Örnek ayar; açılışta yalnızca duvar kağıdı ve bar (Gemini ve nm-applet ikinci kez başlamasın)
 awk '/^commands = \[/ {print "commands = [\"hyprpaper\", \"AGS_RS_RESTARTED=1 ags-rs\"]"; atla=1; next}
      atla && /^\]/ {atla=0; next} !atla' "$kok/config.example.toml" > "$ozel/config.toml"
-"$bin" --check-config --config "$ozel/config.toml" || exit 1
+ayar=$ozel/config.toml
+# tema ile oluşturulmuş ayar varsa doğrudan o kullanılır (tema'daki değişiklik canlı uygulanır);
+# [startup] atlanır, duvar kağıdı ve bar aşağıda elle açılır
+benim=${XDG_CONFIG_HOME:-$HOME/.config}/jelwindo/config.toml
+if [ -f "$benim" ]; then ayar=$benim; set -- --no-startup "$@"; fi
+"$bin" --check-config --config "$ayar" || [ "$ayar" = "$benim" ] || exit 1
 gunluk=$kok/yedek/deneme-$(date +%H%M%S).log
 export XDG_RUNTIME_DIR=$ozel
 unset DBUS_SESSION_BUS_ADDRESS HYPRLAND_INSTANCE_SIGNATURE
-dbus-run-session -- "$bin" --config "$ozel/config.toml" --exit-after "${SURE:-120}" "$@" >"$gunluk" 2>&1
+if [ "$ayar" = "$benim" ]; then
+    (
+        for _ in $(seq 50); do
+            imza=$(ls "$ozel/hypr" 2>/dev/null | head -1)
+            [ -n "$imza" ] && HYPRLAND_INSTANCE_SIGNATURE=$imza hyprctl dispatch exec hyprpaper 2>/dev/null | grep -q '^ok' && {
+                HYPRLAND_INSTANCE_SIGNATURE=$imza hyprctl dispatch exec 'AGS_RS_RESTARTED=1 ags-rs' >/dev/null; break; }
+            sleep 0.2
+        done
+    ) &
+fi
+dbus-run-session -- "$bin" --config "$ayar" --exit-after "${SURE:-120}" "$@" >"$gunluk" 2>&1
 kod=$?
 echo "jelwindo kapandı (kod $kod). Günlük: $gunluk"

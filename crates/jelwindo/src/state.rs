@@ -559,7 +559,7 @@ impl Server {
         if old.binds != self.cfg.binds {
             self.log_binds();
         }
-        self.reapply_rules();
+        self.reapply_rules_from(old.general.border_size);
         self.dirty_layout = true;
         self.schedule_all();
         self.ipc_events.push(IpcEvent::ConfigReloaded);

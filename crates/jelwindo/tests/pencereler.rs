@@ -291,6 +291,42 @@ fn config_reload_and_malformed_config() {
     s.wait("düzelince uygulanır", || s.rect("a") == Some(FULL));
 }
 
+/// `border_size = 0` ve geri dönüş, çalışırken: kenarlık da ondan kalan boşluk da olmamalı.
+#[test]
+fn border_zero_and_back_live() {
+    let s = Srv::start();
+    let c = s.client();
+    let general = |b: i32| format!("gaps_in = {GAP_IN}\ngaps_out = {GAP_OUT}\nborder_size = {b}\nfocus_follows_mouse = false");
+    let w = s.window(&c, "a", 0xff0000);
+    s.window(&c, "b", 0xffff00);
+    s.ok("dispatch togglefloating");
+    s.wait("b yüzsün", || s.info("b").is_some_and(|i| i.get("floating").truthy()));
+    s.idle(100);
+    let float_size = s.rect("b").map(|r| (r.2, r.3)).unwrap();
+    for b in [0, 3, 0, BORDER] {
+        s.write_config(&config(&general(b), ""));
+        let e = GAP_OUT + b;
+        s.wait("döşenen boyut", || s.rect("a") == Some((e, e, W - 2 * e, H - 2 * e)) && s.settled(&c, w, "a"));
+        let line = if b == 0 { BACKGROUND } else { INACTIVE };
+        s.wait_pixel(e, 700, 0xff0000, "döşenen içerik kenarı");
+        s.wait_pixel(e - 1, 700, line, "döşenenin hemen dışı");
+        // Yüzen: boyutu değişmez, kenara yaslanınca kenarlığıyla birlikte tam gaps_out kalır.
+        s.ok("dispatch movewindow r");
+        s.ok("dispatch movewindow d");
+        let want = (W - e - float_size.0, H - e - float_size.1, float_size.0, float_size.1);
+        s.idle(50);
+        assert_eq!(s.rect("b"), Some(want), "yüzen pencere, border_size = {b}");
+        s.wait_pixel(W - e - 1, H - e - 1, 0xffff00, "yüzen içerik köşesi");
+        s.wait_pixel(want.0 - 1, want.1 + 50, if b == 0 { 0xff0000 } else { ACTIVE }, "yüzenin hemen dışı");
+    }
+    s.write_config(&config(&general(0), ""));
+    s.ok("dispatch fullscreen");
+    s.wait("tam ekran", || s.rect("b") == Some((0, 0, W, H)));
+    for (x, y) in [(0, 0), (W - 1, 0), (0, H - 1), (W - 1, H - 1)] {
+        s.wait_pixel(x, y, 0xffff00, "tam ekran köşesi");
+    }
+}
+
 #[test]
 fn screenshot_command_writes_png() {
     let s = Srv::start();
