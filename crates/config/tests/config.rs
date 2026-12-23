@@ -16,9 +16,9 @@ fn syntax_line(text: &str) -> u32 {
 fn default_config_carries_the_users_setup() {
     let (c, w) = ok(DEFAULT_CONFIG);
     assert_eq!(w, []);
-    assert_eq!(c.binds.len(), 59);
+    assert_eq!(c.binds.len(), 58);
     assert_eq!(c.rules.len(), 5);
-    assert_eq!(c.startup.len(), 4);
+    assert_eq!(c.startup.len(), 3);
     assert!(!DEFAULT_CONFIG.contains("/home/jeo"));
     assert!(c.env.contains(&("HYPRSHOT_DIR".into(), "/home/u/ekranresmikayıtları".into())));
     // Varsayılanlar ile örnek dosyanın ortak kısmı ayrışmamalı.
@@ -189,7 +189,7 @@ fn load_paths() {
     let dir = std::env::temp_dir().join(format!("jw-config-test-{}", std::process::id()));
     let file = dir.join("sub/config.toml");
     let (c, w) = Config::load_or_create(&file).unwrap();
-    assert!(w.is_empty() && c.binds.len() == 59);
+    assert!(w.is_empty() && c.binds.len() == 58);
     std::fs::write(&file, b"a = 1\n\xff").unwrap();
     // Var olan dosya ezilmez.
     assert!(matches!(Config::load_or_create(&file), Err(LoadError::Syntax { line: 2, .. })));
