@@ -5,6 +5,7 @@ use crate::state::*;
 use crate::{info, wm};
 use jw_backend::OutputInfo;
 use jw_ipc::IpcEvent;
+use jw_sys::{AsRawFd, OwnedFd};
 use jw_wire::{Arg, proto};
 use std::collections::VecDeque;
 
@@ -47,47 +48,155 @@ pub struct Output {
     pub scanout: bool,
 }
 
+/// Bir karenin anları (CLOCK_MONOTONIC, ns). 0 = bilinmiyor.
+#[derive(Clone, Copy, Default)]
+pub struct Timing {
+    /// Çizim gerektiren ilk değişiklik (commit).
+    pub queued: u64,
+    pub started: u64,
+    /// Çizim komutları GPU'ya verildi.
+    pub submitted: u64,
+    /// Kareyi arka uca veren çağrı döndü (EBUSY'de bekleyebilir).
+    pub handed: u64,
+    /// İstemcilerin kendi GPU işi bitti.
+    pub client: u64,
+    /// Bizim GPU işimiz bitti.
+    pub ready: u64,
+}
+
+/// Bir grup karenin süre toplamları: bekleme, çizim (CPU), istemci GPU'su, bizim GPU, hazırdan ekrana.
+#[derive(Clone, Copy, Default)]
+struct Sums {
+    n: u64,
+    t: [u64; 5],
+}
+
+impl Sums {
+    fn add(&mut self, t: [u64; 5]) {
+        self.n += 1;
+        self.t.iter_mut().zip(t).for_each(|(a, b)| *a += b);
+    }
+    fn text(&self) -> String {
+        let v: Vec<String> = self.t.iter().map(|t| format!("{:.1}", *t as f64 / 1e6 / self.n.max(1) as f64)).collect();
+        v.join("/")
+    }
+}
+
 /// Kare zamanlaması. Yalnızca bir kare ekrana çıkarken yazılır: boştayken uyandırmaz.
 #[derive(Default)]
 pub struct FrameStats {
-    /// Çizimine başlanan karenin zamanı.
-    pub started: u64,
+    pub now: Timing,
+    /// Sıradaki kareyi gerektiren ilk değişiklik; önceki kare beklenirken de işler.
+    pub queued: u64,
+    /// Çizimin ve istemcilerin sync_file'ları; zamanları kare ekrana çıkınca okunur, beklenmez.
+    pub fence: Option<OwnedFd>,
+    pub clients: Vec<OwnedFd>,
     frames: u64,
     late: u64,
+    missed: u64,
     worst: u64,
     scanout: u64,
+    ever: Sums,
     // son rapordan beri
     since: u64,
-    new_late: u64,
+    all: Sums,
+    slow: Sums,
+    new_missed: u64,
+    idle_miss: u64,
     new_worst: u64,
+    /// En uzun çizim ve arka uca verme.
+    cpu: u64,
+    hand: u64,
 }
 
-const REPORT_NS: u64 = 10_000_000_000;
+const REPORT_NS: u64 = 60_000_000_000;
+/// Kare bundan önce hazırsa vblank'e yetişmeliydi (vblank süresi + çekirdeğin payı).
+const LATCH_NS: u64 = 1_000_000;
 
 impl FrameStats {
-    /// Kare `time`'da ekrana çıktı. Başlangıçtan 1,5 dönem sonrası geç sayılır (yaklaşık bir vblank kaçmış);
-    /// geç kare varsa en çok 10 sn'de bir rapor döner.
-    pub fn shown(&mut self, time: u64, period: u64, scanout: bool) -> Option<String> {
-        let took = time.saturating_sub(self.started);
+    pub fn queue(&mut self) {
+        if self.queued == 0 {
+            self.queued = jw_sys::now_ns();
+        }
+    }
+
+    pub fn begin(&mut self) {
+        let now = jw_sys::now_ns();
+        let queued = match std::mem::take(&mut self.queued) {
+            0 => now,
+            q => q,
+        };
+        self.now = Timing { queued, started: now, ..Timing::default() };
+        self.fence = None;
+        self.clients.clear();
+    }
+
+    pub fn handed(&mut self) {
+        self.now.handed = jw_sys::now_ns();
+        if self.now.submitted == 0 {
+            self.now.submitted = self.now.handed;
+        }
+    }
+
+    /// Kare ekrana çıktı: çitlerin zamanlarını topla.
+    pub fn take(&mut self) -> Timing {
+        let mut t = self.now;
+        let at = |f: &OwnedFd| jw_sys::fence_time(f.as_raw_fd()).unwrap_or(0);
+        t.ready = self.fence.take().map_or(0, |f| at(&f)).max(t.submitted);
+        t.client = self.clients.drain(..).map(|f| at(&f)).max().unwrap_or(0);
+        t
+    }
+
+    /// Kare `time`'da ekrana çıktı. "Geç": en az yarım dönem önce başlamış ama ilk vblank'e yetişmemiş. Bu, istemci
+    /// dönemin ortasında commit edince de olur ve takılma demek değildir. "Kaçan": neredeyse tam bir dönemi olduğu
+    /// hâlde yetişmemiş; gerçek kayıp budur. Geç kare varsa en çok dakikada bir rapor döner.
+    pub fn shown(&mut self, time: u64, period: u64, scanout: bool, t: Timing) -> Option<String> {
+        let took = time.saturating_sub(t.started);
+        let gpu = t.ready.saturating_sub(t.submitted);
+        let client = t.client.saturating_sub(t.submitted).min(gpu);
+        let cpu = t.submitted.saturating_sub(t.started);
+        let parts = [t.started.saturating_sub(t.queued), cpu, client, gpu - client, time.saturating_sub(t.ready)];
         self.frames += 1;
         self.scanout += scanout as u64;
         self.worst = self.worst.max(took);
+        self.cpu = self.cpu.max(cpu);
+        self.hand = self.hand.max(t.handed.saturating_sub(t.submitted));
+        self.all.add(parts);
+        self.ever.add(parts);
         if took > period * 3 / 2 {
             self.late += 1;
-            self.new_late += 1;
+            self.slow.add(parts);
             self.new_worst = self.new_worst.max(took);
+            let full = (took > period * 19 / 10) as u64;
+            self.missed += full;
+            self.new_missed += full;
+            self.idle_miss += (t.ready + LATCH_NS < time - period) as u64;
         }
-        if self.new_late == 0 || time < self.since + REPORT_NS {
+        if self.slow.n == 0 || time < self.since + REPORT_NS {
             return None;
         }
-        let s = format!("{} geç kare, en uzunu {:.1} ms", self.new_late, self.new_worst as f64 / 1e6);
-        (self.since, self.new_late, self.new_worst) = (time, 0, 0);
+        let s = format!(
+            "{} karenin {} tanesi geç ({} kaçan, {} hazırken kaçan), en uzunu {:.1} ms; ort. ms \
+             bekleme/çizim/istemci GPU/GPU/ekran: geç {}, tümü {}; en uzun çizim {:.1}, gönderim {:.1} ms",
+            self.all.n,
+            self.slow.n,
+            self.new_missed,
+            self.idle_miss,
+            self.new_worst as f64 / 1e6,
+            self.slow.text(),
+            self.all.text(),
+            self.cpu as f64 / 1e6,
+            self.hand as f64 / 1e6
+        );
+        self.since = time;
+        (self.all, self.slow) = Default::default();
+        (self.new_missed, self.idle_miss, self.new_worst, self.cpu, self.hand) = (0, 0, 0, 0, 0);
         Some(s)
     }
 
     pub fn total(&self) -> String {
-        let (f, l, w) = (self.frames, self.late, self.worst as f64 / 1e6);
-        format!("{f} kare, {l} geç, en uzunu {w:.1} ms, {} doğrudan tarama", self.scanout)
+        let (f, l, m, w) = (self.frames, self.late, self.missed, self.worst as f64 / 1e6);
+        format!("{f} kare, {l} geç, {m} kaçan, en uzunu {w:.1} ms, {} doğrudan tarama; ort. {} ms", self.scanout, self.ever.text())
     }
 }
 
@@ -382,19 +491,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn late_frames_are_counted_and_reported_rarely() {
+    fn late_frames_are_split_by_cause() {
         const MS: u64 = 1_000_000;
         let mut s = FrameStats::default();
-        let mut show = |at: u64, took: u64| {
-            s.started = (at - took) * MS;
-            s.shown(at * MS, 10 * MS, false)
+        // Ekrana çıkıştan geriye: başlangıç, gönderim, istemci, hazır.
+        let mut show = |at: u64, b: [u64; 4]| {
+            let [started, submitted, client, ready] = b.map(|x| (at - x) * MS);
+            s.shown(at * MS, 10 * MS, false, Timing { queued: started, started, submitted, handed: submitted, client, ready })
         };
-        assert_eq!(show(20_000, 9), None);
-        assert_eq!(show(20_020, 40).as_deref(), Some("1 geç kare, en uzunu 40.0 ms"));
-        assert_eq!(show(20_100, 16), None, "10 sn dolmadı");
-        assert_eq!(show(31_000, 5).as_deref(), Some("1 geç kare, en uzunu 16.0 ms"));
-        assert_eq!(show(50_000, 5), None);
-        assert_eq!(s.total(), "5 kare, 2 geç, en uzunu 40.0 ms, 0 doğrudan tarama");
+        assert_eq!(show(100_000, [9, 8, 7, 5]), None, "yetişti");
+        let line = show(200_000, [16, 15, 12, 8]).unwrap();
+        assert!(line.starts_with("2 karenin 1 tanesi geç (0 kaçan, 0 hazırken kaçan), en uzunu 16.0 ms"), "{line}");
+        assert!(line.contains("geç 0.0/1.0/3.0/4.0/8.0, tümü 0.0/1.0/2.0/3.0/6.5"), "{line}");
+        // Tam dönemi vardı ve vblank'ten 7 ms önce hazırdı: kusur ekran tarafında.
+        assert_eq!(show(200_100, [20, 19, 0, 17]), None, "dakika dolmadı");
+        let line = show(300_000, [5, 4, 0, 3]).unwrap();
+        assert!(line.starts_with("2 karenin 1 tanesi geç (1 kaçan, 1 hazırken kaçan)"), "{line}");
+        assert_eq!(show(400_000, [5, 4, 0, 3]), None, "geç kare yok");
+        assert_eq!(s.total(), "5 kare, 2 geç, 1 kaçan, en uzunu 20.0 ms, 0 doğrudan tarama; ort. 0.0/1.0/1.6/1.2/7.2 ms");
     }
 
     #[test]

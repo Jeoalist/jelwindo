@@ -36,6 +36,8 @@ Sözleşmedeki imzaların tamamı vardır. Ayrıntılar ve eklemeler:
 - **spawn_shell:** fork öncesi her şey hazırlanır; çocukta yalnızca async-signal-safe çağrılar yapılır. Sinyal maskesi ve
   yok sayılan sinyaller (Rust'ın SIGPIPE'ı dahil) sıfırlanır, CLOEXEC'siz sızmış fd'ler exec'te kapanır.
 
+`dmabuf_fence(fd)` tampona yazan GPU işinin sync_file'ını, `fence_time(fd)` bir sync_file'ın bitiş anını verir (kare ölçümü için).
+
 ## Bilinen eksikler
 
 - `ShmMap::as_slice`, istemcinin aynı anda değiştirebileceği belleği `&[u8]` olarak verir (sözleşme gereği). Rust'ın

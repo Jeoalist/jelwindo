@@ -389,3 +389,10 @@ fn dynamic_library() {
     assert!(lib.sym("a\0b").is_none());
     assert!(dlopen("libboyle-bir-kitaplik-yok.so").is_none());
 }
+
+#[test]
+fn fence_queries_fail_softly() {
+    let (r, _w) = pipe().unwrap();
+    assert_eq!(fence_time(r.as_raw_fd()), None);
+    assert!(dmabuf_fence(r.as_raw_fd()).is_err());
+}

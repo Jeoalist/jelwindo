@@ -8,6 +8,7 @@ use crate::seat::CursorSrc;
 use crate::state::*;
 use crate::{debug, error, info, warn};
 use jw_backend::Rect as BRect;
+use jw_sys::AsRawFd;
 use jw_gpu::{FrameCtx, Gpu, Target, Texture};
 use jw_render::{Canvas, Format, Image, Transform, cursor::Theme};
 use jw_wire::{Arg, proto};
@@ -261,11 +262,15 @@ impl Server {
     pub fn schedule(&mut self, out: u32) {
         if let Some(o) = self.out_mut(out) {
             o.dirty = true;
+            o.stats.queue();
         }
     }
 
     pub fn schedule_all(&mut self) {
-        self.outs.iter_mut().for_each(|o| o.dirty = true);
+        for o in &mut self.outs {
+            o.dirty = true;
+            o.stats.queue();
+        }
     }
 
     /// Her şeyi baştan çiz: tampon içeriği bilinmiyor.
@@ -355,13 +360,15 @@ impl Server {
         damage.simplify(24);
         if damage.is_empty() {
             self.outs[i].dirty = false;
+            self.outs[i].stats.queued = 0;
             self.set_prev(i, scene, whole);
             if self.lock.is_some() {
                 self.lock_shown(id);
             }
             return self.arm_vblank(id);
         }
-        self.outs[i].stats.started = jw_sys::now_ns();
+        self.outs[i].stats.begin();
+        self.client_fences(i, &scene);
         let mut shown = Shown::Failed(String::new());
         if self.r.gpu.is_some() {
             shown = self.try_scanout(i, &scene, whole, &damage);
@@ -398,8 +405,9 @@ impl Server {
         let o = &mut self.outs[i];
         if headless {
             // Sahte vblank gönderimden sayılır; geri okuma her kareyi geç gösterirdi.
-            o.stats.started = jw_sys::now_ns();
+            o.stats.begin();
         }
+        o.stats.handed();
         o.dirty = false;
         o.full = false;
         o.pending = true;
@@ -426,6 +434,17 @@ impl Server {
         self.disarm(Tm::Vblank(id));
         self.arm(Tm::Watchdog(id), WATCHDOG_MS);
         self.screencopy_damaged(id, damage);
+    }
+
+    /// İstemci tamponlarına hâlâ yazan GPU işleri; yalnızca zaman ölçümü için.
+    fn client_fences(&mut self, i: usize, scene: &[Elem]) {
+        for b in scene.iter().filter_map(surf_key).filter_map(|s| self.bufs.get(&self.surfs.get(&s)?.buf?)) {
+            if let BufKind::Dma(d) = &b.kind
+                && let Some(f) = d.planes.first().and_then(|p| jw_sys::dmabuf_fence(p.fd.as_raw_fd()).ok())
+            {
+                self.outs[i].stats.clients.push(f);
+            }
+        }
     }
 
     fn set_prev(&mut self, i: usize, scene: Vec<Elem>, whole: Rect) {
@@ -587,7 +606,7 @@ impl Server {
         let idx = o.idx;
         let Server { backend, surfs, bufs, r, cfg, outs, .. } = self;
         let k = Content { surfs, bufs, cursor: r.cursor.as_ref(), bg: cfg.general.background.premultiplied(), full: whole };
-        let Output { targets, inflight, .. } = &mut outs[i];
+        let Output { targets, inflight, stats, .. } = &mut outs[i];
         let slot = &mut targets[n];
         let Some(g) = &mut r.gpu else { return Shown::Failed("GPU yok".into()) };
         let ctx = match g.frame(&slot.target) {
@@ -619,6 +638,8 @@ impl Server {
                 Err(e) => return Shown::Failed(e),
             };
             let Some(fb) = slot.fb else { return Shown::Failed("fb yok".into()) };
+            stats.now.submitted = jw_sys::now_ns();
+            stats.fence = fence.as_ref().and_then(|f| f.try_clone().ok());
             backend.present_fb(idx, fb, fence, &brects(damage))
         };
         match res {
@@ -693,7 +714,8 @@ impl Server {
         o.stalls = 0;
         let (id, period) = (o.id, o.period());
         let fl = std::mem::take(&mut o.inflight);
-        if let Some(s) = o.stats.shown(time, period, fl.scanout.is_some()) {
+        let t = o.stats.take();
+        if let Some(s) = o.stats.shown(time, period, fl.scanout.is_some(), t) {
             info!("{}: {s}", o.info.name);
         }
         for (n, s) in o.targets.iter_mut().enumerate() {

@@ -95,6 +95,47 @@ pub fn dmabuf_sync(fd: RawFd, start: bool, write: bool) -> io::Result<()> {
     unsafe { ioctl(fd, iow::<u64>(b'b', 0), &mut flags) }.map(drop)
 }
 
+/// dma-buf'a yazanların (istemci GPU'su) bitişini gösteren sync_file.
+pub fn dmabuf_fence(fd: RawFd) -> io::Result<OwnedFd> {
+    #[repr(C)]
+    struct Export {
+        flags: u32,
+        fd: i32,
+    }
+    let mut a = Export { flags: 1 /* DMA_BUF_SYNC_READ */, fd: -1 };
+    unsafe { ioctl(fd, iowr::<Export>(b'b', 2), &mut a) }?;
+    Ok(unsafe { std::os::fd::FromRawFd::from_raw_fd(a.fd) })
+}
+
+/// sync_file'ın işaretlendiği an (CLOCK_MONOTONIC, ns). None: henüz bitmedi ya da sync_file değil.
+pub fn fence_time(fd: RawFd) -> Option<u64> {
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Fence {
+        names: [u8; 64],
+        status: i32,
+        flags: u32,
+        time: u64,
+    }
+    #[repr(C)]
+    struct Info {
+        name: [u8; 32],
+        status: i32,
+        flags: u32,
+        count: u32,
+        pad: u32,
+        fences: u64,
+    }
+    const { assert!(size_of::<Fence>() == 80 && size_of::<Info>() == 56) };
+    let mut v = [Fence { names: [0; 64], status: 0, flags: 0, time: 0 }; 16];
+    let mut a = Info { name: [0; 32], status: 0, flags: 0, count: v.len() as u32, pad: 0, fences: v.as_mut_ptr() as u64 };
+    unsafe { ioctl(fd, iowr::<Info>(b'>', 4), &mut a) }.ok()?;
+    if a.status != 1 {
+        return None;
+    }
+    v.iter().take(a.count as usize).map(|f| f.time).max()
+}
+
 // ---- zaman ----
 
 /// CLOCK_MONOTONIC, nanosaniye.

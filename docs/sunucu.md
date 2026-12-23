@@ -52,7 +52,7 @@ görüntüsü `sunucu-ipc-ekran.md`, testler `testler.md`.
 | `wl_seat`, `wl_output`, `zxdg_output_manager_v1` | 9, 4, 3 | dokunmatik ekran yok |
 | `wl_data_device_manager`, birincil seçim, ext/wlr veri denetimi | 3, 1, 1, 2 | tamam |
 | `xdg_wm_base`, `zxdg_decoration_manager_v1` | 6, 1 | sunucu tarafı süsleme: yalnızca kenarlık |
-| `org_kde_kwin_server_decoration_manager` | 1 | GTK (ghostty, nemo) bunu kullanır; yanıt her zaman "sunucu", başlık çubuğu çizilmez |
+| `org_kde_kwin_server_decoration_manager` | 1 | GTK (ghostty, nemo) bunu kullanır; kip oluştururken "sunucu" bildirilir, `request_mode` yanıtsız kalır |
 | `wp_viewporter`, `wp_fractional_scale_manager_v1`, tek piksel tampon | 1 | tamam |
 | `wp_presentation`, `wp_cursor_shape_manager_v1` | 2, 2 | tamam |
 | `zwlr_layer_shell_v1` | 5 | tamam |
@@ -77,9 +77,38 @@ Yok: `xdg_toplevel_icon`, XWayland, ekran paylaşımı.
 
 - Açılışta: KMS yolu (atomic/legacy), donanım imleci boyutu, bulunan her giriş aygıtı ve türü, imlecin donanım mı yazılım mı olduğu.
 - `VT n'e geçiliyor`, `oturum duraklatıldı`, `oturum sürüyor`; dönüşte geri gelen aygıtlar yeniden listelenir.
-- Geç kareler: çizime başlandıktan 1,5 kare süresinden sonra ekrana çıkanlar, en çok 10 sn'de bir satır. Çıkışta her
-  çıktı için toplam. Ekrana hiç çıkmayan kare ayrıca bekçi uyarısı verir. Headless'ta süre gönderimden sayılır.
+- Geç kareler, en çok dakikada bir satır; çıkışta her çıktı için toplam. Ayrıntı: "Geç kareler".
+  Ekrana hiç çıkmayan kare ayrıca bekçi uyarısı verir.
 - Arka ucun hata iletileri (`jw-backend: ...`) yalnızca stderr'e gider; `ilk-deneme.sh` ve `jelwindo-session` onu da kaydeder.
+
+## Geç kareler
+
+```
+eDP-2: 6000 karenin 40 tanesi geç (0 kaçan, 0 hazırken kaçan), en uzunu 10.7 ms; ort. ms
+bekleme/çizim/istemci GPU/GPU/ekran: geç 0.1/0.2/1.5/1.8/7.1, tümü ...; en uzun çizim 0.5, gönderim 0.2 ms
+```
+(Sayılar örnektir.)
+
+- **geç**: vblank'ten en az yarım dönem önce başlamış ama yetişmemiş. İstemci dönemin ortasında commit ettiğinde olağandır.
+- **kaçan**: neredeyse tam bir dönemi varken yetişmemiş. Gerçek takılma budur.
+- **hazırken kaçan**: GPU, vblank'ten 1 ms'den fazla önce bitirmiş, kare yine de çıkmamış. Kusur çekirdek/ekran tarafındadır.
+- Süreler: commit → çizim başı / bizim CPU / istemcinin kendi GPU işi / bizim GPU / hazır → ekran. GPU anları çekirdeğin
+  sync_file kayıtlarından, kare çıktıktan sonra okunur; beklenmez ve uyandırmaz. "gönderim" büyükse flip çağrısı bekletiyordur.
+
+**İnceleme (23 Aralık 2026).** Canlı oturum 10 sn'de 30-80 geç kare, en uzunu çoğunlukla 10.6-10.8 ms gösteriyordu.
+
+- Eski satır yalnızca sayı veriyordu ve sınırı 1,5 dönem, yani 10.42 ms'ydi. 10.7 ms = bir dönem (6.94) + 3.8 ms: vblank'e
+  3.8 ms'den az kala başlayan kare yetişmiyor. Panelin vblank'i EDID'ye göre 0.53 ms; geriye yaklaşık 3.2 ms iş kalıyor.
+- Aynı Intel GPU'da, 144 Hz'lik özel weston içinde, ghostty + duvar kâğıdı ile ölçüldü: seyrek güncellenen TUI'de ortalama
+  istemci GPU 1.2 + bizim GPU 2.1 = 3.3 ms, CPU 0.1 ms. Örnek tek tek geç karelerde istemci 3.6-5.8, bizim GPU 3.1-5.5 ms. Hızlı güncellemede bizim
+  payımız 1.3 ms'ye iniyor (GPU saatinin yükselmesiyle uyumlu, saat ayrıca ölçülmedi).
+- Sonuç: satırların çoğu, dönemin ortasında gelen commit'in GPU işi bitmeden vblank'in geçmesidir; kare bir sonraki yenilemede
+  çıkar. Bu açıklama donanımda yeni günlük satırıyla doğrulanmadı. İmleç ioctl'i, EBUSY ve pencere açılırken
+  görülen 14-27 ms'lik kareler için de kanıt yok; yeni satır bunları ayırır.
+- KDE süsleme döngüsü: sunucu her `request_mode`'a `mode` ile, zen de her `mode`'a `request_mode` ile yanıt veriyordu. zen
+  açıkken jelwindo sürekli bir çekirdeğin yaklaşık %25'ini harcıyordu. Artık `request_mode` yanıtsız kalır (denemede %24-25 → %0).
+  Canlı günlükte geç kare medyanı zen açıkken 54, kapalıyken 17; ama denemede döngü geç kare sayısını değiştirmedi (iki sürümde de
+  1-2) ve en uzun süre iki durumda da 10.8 ms. Yani ana neden değil, payı belirsiz.
 
 ## Donanım denemesi (23 Aralık 2026, 15:41, `yedek/deneme-154143.log`)
 

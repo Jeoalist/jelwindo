@@ -12,8 +12,7 @@ DRM, logind, GPU ve giriş 23 Aralık 2026'da gerçek ekranda iki kez 120 sn ça
 denenmeyenler: `sunucu.md`.
 
 ## Sıradaki adım
-SDDM'den jelwindo oturumu açıldı ve kullanılıyor. Bakılacaklar: günlükte 10 saniyede 30-40 geç kare (yaklaşık 11 ms, 144 Hz'de
-bir yenileme), VT'den geri dönüş, touchpad ayarı, nm-applet ve Gemini paneli.
+SDDM'den jelwindo oturumu açıldı ve kullanılıyor. Bakılacaklar: yeni günlükteki "geç" satırının süre dağılımı (`sunucu.md`, "Geç kareler"), VT'den geri dönüş, touchpad ayarı, nm-applet ve Gemini paneli.
 
 ## Sunucunun uyması gereken notlar
 - İstemcinin bağlandığı sürümden yeni olay gönderme (`Message::since`); libwayland istemcisi kapanır.

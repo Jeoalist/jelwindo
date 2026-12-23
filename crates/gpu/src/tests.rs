@@ -601,10 +601,15 @@ fn wait(fence: &OwnedFd) -> bool {
 fn fence_signals_and_content_persists() {
     let mut gpu = gpu!();
     let t = target(&mut gpu);
+    let start = jw_sys::now_ns();
     let mut f = gpu.frame(&t).unwrap();
     f.fill(FULL, BG, &[FULL]);
     match f.finish().unwrap() {
-        Some(fence) => assert!(wait(&fence), "fence işaretlenmedi"),
+        Some(fence) => {
+            assert!(wait(&fence), "fence işaretlenmedi");
+            let t = jw_sys::fence_time(fence.as_raw_fd()).expect("bitmiş fence'in zamanı var");
+            assert!((start..=jw_sys::now_ns()).contains(&t), "zaman CLOCK_MONOTONIC değil");
+        }
         None => println!("sürücü fence vermiyor; glFinish kullanıldı"),
     }
     // finish'siz düşürülen kare hiçbir şey çizmez; içerik kareler arasında korunur.
