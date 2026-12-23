@@ -432,3 +432,91 @@ fn kde_decoration_is_always_server_side() {
     let cb = c.sync();
     s.wait("bırakınca kopmadı", || c.has(cb, "done"));
 }
+
+/// Kenarlık döşemeye sığmayınca incelir: içerikler ne ekrandan taşar ne üst üste biner.
+#[test]
+fn wide_borders_shrink_to_fit_the_tile() {
+    let s = Srv::with(&config("gaps_in = 0\ngaps_out = 0\nborder_size = 50", ""), &[]);
+    let c = s.client();
+    let app = |i: usize| format!("k{i}");
+    for i in 0..8 {
+        s.window(&c, &app(i), 0xffffff);
+    }
+    let r: Vec<_> = (0..8).map(|i| s.rect(&app(i)).unwrap()).collect();
+    // İlk pencerenin döşemesi (600x800) kenarlığa yeter.
+    assert_eq!(r[0], (50, 50, 500, 700));
+    for (i, a) in r.iter().enumerate() {
+        assert!(a.0 >= 0 && a.1 >= 0 && a.0 + a.2 <= W && a.1 + a.3 <= H, "{i} taşıyor: {a:?}");
+        for b in &r[i + 1..] {
+            let apart = a.0 + a.2 <= b.0 || b.0 + b.2 <= a.0 || a.1 + a.3 <= b.1 || b.1 + b.3 <= a.1;
+            assert!(apart, "{a:?} ile {b:?} çakışıyor");
+        }
+    }
+    // Sonuncunun döşemesi 75x100: iki yandan 37 piksel kalır.
+    assert_eq!((r[7].2, r[7].3), (1, 26));
+    // Hiçbir kenarlık komşunun içeriğini örtmez: içeriklerin her pikseli görünür.
+    let shot = s.capture().unwrap();
+    for a in &r {
+        let seen = (a.1..a.1 + a.3).flat_map(|y| (a.0..a.0 + a.2).map(move |x| (x, y))).filter(|p| shot.at(p.0, p.1) == 0xffffff);
+        assert_eq!(seen.count() as i32, a.2 * a.3, "{a:?} örtülmüş");
+    }
+}
+
+/// Özel alan kimlikleri tükenmez: her ad ayrı alandır.
+#[test]
+fn switching_workspace_hides_special() {
+    for target in [1, 3] {
+        let s = Srv::start();
+        let c = s.client();
+        let ws = |n: &str| s.info(n).map(|i| i.get("workspace").get("id").int());
+        s.ok("dispatch togglespecialworkspace magic");
+        s.window(&c, "özel", 0xff0000);
+        assert!(ws("özel").is_some_and(|i| i < 0));
+        s.wait_pixel(100, 100, 0xff0000, "özel alan görünür");
+        s.ok(&format!("dispatch workspace {target}"));
+        s.wait_pixel(100, 100, BACKGROUND, "özel alan gizlenmeli");
+        s.window(&c, "yeni", 0x00ffff);
+        assert_eq!(ws("yeni"), Some(target));
+        s.wait_pixel(100, 100, 0x00ffff, "yeni pencere görünür");
+        s.ok("dispatch togglespecialworkspace magic");
+        s.wait_pixel(100, 100, 0xff0000, "özel alan geri gelir");
+    }
+}
+
+#[test]
+fn many_special_workspaces_stay_apart() {
+    let s = Srv::start();
+    let c = s.client();
+    for i in 0..101 {
+        s.window(&c, &format!("o{i}"), 0xffffff);
+        s.ok(&format!("dispatch movetoworkspacesilent special:a{i}"));
+    }
+    let all = s.json("workspaces");
+    let special: Vec<_> = all.arr().iter().filter(|w| w.get("id").int() < 0).collect();
+    assert_eq!(special.len(), 101);
+    assert!(special.iter().all(|w| w.get("windows").int() == 1));
+}
+
+/// Engel koyan pencere başka alana geçilerek gizlenince süre o an başlar.
+#[test]
+fn hidden_idle_inhibitor_stops_blocking_at_once() {
+    use jw_wire::proto::{ext_idle_notification_v1 as note, ext_idle_notifier_v1 as idle, wl_seat};
+    use jw_wire::proto::{zwp_idle_inhibit_manager_v1 as mgr, zwp_idle_inhibitor_v1 as inh};
+    let s = Srv::start();
+    let c = s.client();
+    let w = s.window(&c, "video", 0xffffff);
+    let (m, i) = (c.global(&mgr::INTERFACE), c.obj(&inh::INTERFACE));
+    c.req(m, &mgr::INTERFACE, mgr::req::CREATE_INHIBITOR, &[Arg::NewId(i), Arg::Object(w)]);
+    let (n, o) = (c.global(&idle::INTERFACE), c.obj(&note::INTERFACE));
+    let seat = c.global(&wl_seat::INTERFACE);
+    // Sınama saati engelliyken de dönüyor; gizlenme onu yeniden kurmazsa bildirim yanlış anda gelir.
+    let args = [Arg::NewId(o), Arg::Uint(1500), Arg::Object(seat)];
+    c.req(n, &idle::INTERFACE, idle::req::GET_IDLE_NOTIFICATION, &args);
+    s.idle(1900);
+    assert!(!c.has(o, "idled"), "engel varken boşta sayıldı");
+    let t = std::time::Instant::now();
+    s.ok("dispatch workspace 2");
+    s.wait("boşta bildirimi", || c.has(o, "idled"));
+    let took = t.elapsed().as_millis();
+    assert!((1400..2300).contains(&took), "{took} ms");
+}

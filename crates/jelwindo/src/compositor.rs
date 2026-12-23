@@ -385,6 +385,7 @@ impl Server {
             }
         };
         let vp = s.vp_obj;
+        let bad_size = s.vp_dst.is_none() && s.vp_src.is_some_and(|r| r.2.fract() != 0.0 || r.3.fract() != 0.0);
         // Hasar: ikisi de yüzey koordinatına ve (shm yükleme için) tampon koordinatına çevrilir.
         let mapped_same = before == (s.size, s.scale, s.transform, s.vp_src, s.vp_dst) && dims == old_dims.or(dims);
         let simple = s.transform == Transform::Normal && s.vp_src.is_none();
@@ -431,6 +432,9 @@ impl Server {
         self.discard_feedbacks(c, stale);
         if bad_viewport && vp != 0 {
             return self.perr(c, vp, proto::wp_viewport::error::OUT_OF_BUFFER, "kaynak tamponun dışında");
+        }
+        if bad_size && vp != 0 {
+            return self.perr(c, vp, proto::wp_viewport::error::BAD_SIZE, "hedef boyut yokken kaynak boyutu tam sayı olmalı");
         }
         let _ = id;
         for k in list {

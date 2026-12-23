@@ -856,6 +856,10 @@ mod tests {
         assert_eq!(menu(ca::SLIDE_Y).solve(low), Rect::new(10, -100, 100, 200));
         let tight = Rect::new(0, 0, 60, 100);
         assert_eq!(menu(ca::RESIZE_X | ca::RESIZE_Y).solve(tight), Rect::new(10, 30, 50, 70));
+        // Tümüyle dışarıda: küçültecek yer yok, istemci kaydırma da istemedi; istediği yerde kalır.
+        let off = Rect::new(0, -500, 1000, 520);
+        assert_eq!(menu(ca::RESIZE_Y).solve(off), Rect::new(10, 30, 100, 200));
+        assert_eq!(menu(ca::SLIDE_Y | ca::RESIZE_Y).solve(off), Rect::new(10, -180, 100, 200));
         // Sığmayan kaydırma başa yaslanır, sonra küçültülür.
         assert_eq!(menu(ca::SLIDE_Y | ca::RESIZE_Y).solve(tight).h, 100);
         let c = Positioner { anchor: 0, gravity: 0, ..menu(0) };

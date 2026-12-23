@@ -113,12 +113,12 @@ Tuş şunlardan biridir:
 | `movewindow` | `left` `right` `up` `down` | Pencereyi o yöndekiyle değiştirir |
 | `workspace` | `1`..`workspaces`, `+1`, `-1`, `e+1`, `e-1` | Çalışma alanına geçer; `e` yalnızca var olanlar arasında gezer |
 | `movetoworkspace` | aynı | Etkin pencereyi taşır |
-| `togglespecial` | ad (boşsa `special`) | Özel çalışma alanını gösterir / gizler |
+| `togglespecial` | ad (boşsa `special`) | Özel çalışma alanını gösterir / gizler. Olağan bir alana geçmek de gizler (Hyprland'da açık kalır) |
 | `movetospecial` | ad (boşsa `special`) | Pencereyi özel alana taşır |
 | `movemouse`, `resizemouse` | | Fareyle taşır / boyutlandırır; yalnızca `mouse:N` ile |
 | `reload` | | Ayarı yeniden okur |
 
-Aynı tuşa birden çok `[[bind]]` verilirse hepsi sırayla çalışır. Örnek dosyada `SUPER+F` ve `SUPER+S` böyledir. Bir tuş
+Aynı tuşa birden çok `[[bind]]` verilirse hepsi sırayla çalışır. Bir tuş
 basışında `action` ve `arg` değeri aynı olan bağlardan yalnızca biri çalışır.
 
 Hatalı bir `[[bind]]` atlanır ve uyarı verir; öteki bağlar etkilenmez.

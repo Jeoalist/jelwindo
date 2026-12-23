@@ -103,6 +103,11 @@ pub struct FrameStats {
     slow: Sums,
     new_missed: u64,
     idle_miss: u64,
+    /// Hazırken kaçanlardan, önceki kareden en az `REST_NS` sonra gelenler: ekran dinlenmeden uyanıyordu.
+    rested: u64,
+    /// Hazır oluşla kaçırılan vblank arasındaki en uzun süre.
+    margin: u64,
+    shown: u64,
     new_worst: u64,
     /// En uzun çizim ve arka uca verme.
     cpu: u64,
@@ -112,6 +117,7 @@ pub struct FrameStats {
 const REPORT_NS: u64 = 60_000_000_000;
 /// Kare bundan önce hazırsa vblank'e yetişmeliydi (vblank süresi + çekirdeğin payı).
 const LATCH_NS: u64 = 1_000_000;
+const REST_NS: u64 = 100_000_000;
 
 impl FrameStats {
     pub fn queue(&mut self) {
@@ -163,6 +169,7 @@ impl FrameStats {
         self.hand = self.hand.max(t.handed.saturating_sub(t.submitted));
         self.all.add(parts);
         self.ever.add(parts);
+        let rested = time.saturating_sub(std::mem::replace(&mut self.shown, time)) >= REST_NS;
         if took > period * 3 / 2 {
             self.late += 1;
             self.slow.add(parts);
@@ -170,18 +177,26 @@ impl FrameStats {
             let full = (took > period * 19 / 10) as u64;
             self.missed += full;
             self.new_missed += full;
-            self.idle_miss += (t.ready + LATCH_NS < time - period) as u64;
+            let margin = (time - period).saturating_sub(t.ready);
+            if margin > LATCH_NS {
+                self.idle_miss += 1;
+                self.rested += rested as u64;
+                self.margin = self.margin.max(margin);
+            }
         }
         if self.slow.n == 0 || time < self.since + REPORT_NS {
             return None;
         }
         let s = format!(
-            "{} karenin {} tanesi geç ({} kaçan, {} hazırken kaçan), en uzunu {:.1} ms; ort. ms \
+            "{} karenin {} tanesi geç ({} kaçan, {} hazırken kaçan; {} dinlenmeden sonra, en çok {:.1} ms önce hazır), \
+             en uzunu {:.1} ms; ort. ms \
              bekleme/çizim/istemci GPU/GPU/ekran: geç {}, tümü {}; en uzun çizim {:.1}, gönderim {:.1} ms",
             self.all.n,
             self.slow.n,
             self.new_missed,
             self.idle_miss,
+            self.rested,
+            self.margin as f64 / 1e6,
             self.new_worst as f64 / 1e6,
             self.slow.text(),
             self.all.text(),
@@ -190,6 +205,7 @@ impl FrameStats {
         );
         self.since = time;
         (self.all, self.slow) = Default::default();
+        (self.rested, self.margin) = (0, 0);
         (self.new_missed, self.idle_miss, self.new_worst, self.cpu, self.hand) = (0, 0, 0, 0, 0);
         Some(s)
     }
@@ -501,14 +517,15 @@ mod tests {
         };
         assert_eq!(show(100_000, [9, 8, 7, 5]), None, "yetişti");
         let line = show(200_000, [16, 15, 12, 8]).unwrap();
-        assert!(line.starts_with("2 karenin 1 tanesi geç (0 kaçan, 0 hazırken kaçan), en uzunu 16.0 ms"), "{line}");
+        assert!(line.starts_with("2 karenin 1 tanesi geç (0 kaçan, 0 hazırken kaçan; 0 dinlenmeden sonra, en çok 0.0 ms önce hazır), en uzunu 16.0 ms"), "{line}");
         assert!(line.contains("geç 0.0/1.0/3.0/4.0/8.0, tümü 0.0/1.0/2.0/3.0/6.5"), "{line}");
         // Tam dönemi vardı ve vblank'ten 7 ms önce hazırdı: kusur ekran tarafında.
         assert_eq!(show(200_100, [20, 19, 0, 17]), None, "dakika dolmadı");
+        assert_eq!(show(200_110, [20, 19, 0, 15]), None, "arka arkaya");
         let line = show(300_000, [5, 4, 0, 3]).unwrap();
-        assert!(line.starts_with("2 karenin 1 tanesi geç (1 kaçan, 1 hazırken kaçan)"), "{line}");
+        assert!(line.starts_with("3 karenin 2 tanesi geç (2 kaçan, 2 hazırken kaçan; 1 dinlenmeden sonra, en çok 7.0 ms önce hazır)"), "{line}");
         assert_eq!(show(400_000, [5, 4, 0, 3]), None, "geç kare yok");
-        assert_eq!(s.total(), "5 kare, 2 geç, 1 kaçan, en uzunu 20.0 ms, 0 doğrudan tarama; ort. 0.0/1.0/1.6/1.2/7.2 ms");
+        assert_eq!(s.total(), "6 kare, 3 geç, 2 kaçan, en uzunu 20.0 ms, 0 doğrudan tarama; ort. 0.0/1.0/2.0/1.0/8.5 ms");
     }
 
     #[test]

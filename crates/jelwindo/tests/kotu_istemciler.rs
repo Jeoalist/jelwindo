@@ -251,3 +251,33 @@ fn protocol_misuse_is_isolated() {
     s.wait("kilit açılsın", || !s.json("locked").get("locked").truthy());
     s.assert_healthy();
 }
+
+/// Hedef boyut yokken kesirli kaynak boyutu `bad_size`; hedef varsa ya da boyut tam sayıysa geçerlidir.
+#[test]
+fn fractional_viewport_source_needs_a_destination() {
+    let s = Srv::start();
+    let vp = &wp_viewport::INTERFACE;
+    for (size, dst, bad) in [(10.5, false, true), (10.5, true, false), (10.0, false, false)] {
+        let c = s.client();
+        let w = s.window(&c, "v", 0x808080);
+        let v = c.obj(vp);
+        let m = c.global(&wp_viewporter::INTERFACE);
+        c.req(m, &wp_viewporter::INTERFACE, wp_viewporter::req::GET_VIEWPORT, &[Arg::NewId(v), Arg::Object(w)]);
+        c.req(v, vp, wp_viewport::req::SET_SOURCE, &[0.5, 0.0, size, 10.0].map(Arg::fixed));
+        if dst {
+            c.req(v, vp, wp_viewport::req::SET_DESTINATION, &[Arg::Int(20), Arg::Int(20)]);
+        }
+        c.commit(w);
+        if bad {
+            s.wait("bad_size", || c.is_closed());
+            let e = c.last(1, "error", |e| (e.u(0), e.u(1)));
+            assert_eq!(e, Some((v, wp_viewport::error::BAD_SIZE)));
+        } else {
+            s.sync(&c);
+            assert!(!c.is_closed());
+            s.kill_client(c);
+        }
+        s.wait("pencere kapansın", || s.rect("v").is_none());
+    }
+    s.assert_healthy();
+}

@@ -121,6 +121,8 @@ pub struct Server {
     pub constraints: Vec<crate::seat::Constraint>,
     pub inhibitors: Vec<crate::seat::Inhibitor>,
     pub idle_inhibitors: Vec<(Cid, u32, Sid)>,
+    /// Son bakışta görünen bir engel vardı.
+    pub idle_held: bool,
     pub idle: Vec<crate::seat::IdleNotif>,
     pub last_activity: u64,
     pub data: crate::data::Data,
@@ -261,6 +263,7 @@ impl Server {
             constraints: Vec::new(),
             inhibitors: Vec::new(),
             idle_inhibitors: Vec::new(),
+            idle_held: false,
             idle: Vec::new(),
             last_activity: jw_sys::now_ns(),
             data: crate::data::Data::default(),
@@ -469,6 +472,7 @@ impl Server {
             if self.dirty_layout {
                 self.dirty_layout = false;
                 self.arrange();
+                self.idle_changed();
                 self.dirty_pointer = true;
             } else if self.dirty_focus {
                 self.dirty_focus = false;

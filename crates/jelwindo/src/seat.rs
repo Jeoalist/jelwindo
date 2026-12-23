@@ -766,10 +766,15 @@ impl Server {
         })
     }
 
-    /// Engel kalkınca süre o andan sayılır.
+    /// Engel kalkınca (yok edildi ya da yüzeyi görünmez oldu) süre o andan sayılır.
     pub fn idle_changed(&mut self) {
-        if !self.idle_inhibited() {
+        let held = self.idle_inhibited();
+        if std::mem::replace(&mut self.idle_held, held) && !held {
             self.last_activity = jw_sys::now_ns();
+            let wait: Vec<_> = self.idle.iter().filter(|i| !i.idled).map(|i| (i.id, i.ms)).collect();
+            for (id, ms) in wait {
+                self.arm(Tm::Idle(id), ms);
+            }
         }
     }
 

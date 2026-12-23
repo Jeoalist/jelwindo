@@ -58,7 +58,7 @@ görüntüsü `sunucu-ipc-ekran.md`, testler `testler.md`.
 | `zwlr_layer_shell_v1` | 5 | tamam |
 | `zwlr_screencopy_manager_v1` | 3 | yalnızca shm |
 | `ext_session_lock_manager_v1` | 1 | kilit programı ölse de kilitli kalır |
-| `xdg_activation_v1`, `zwp_idle_inhibit_manager_v1`, `ext_idle_notifier_v1` | 1, 1, 2 | otomatik testi yok |
+| `xdg_activation_v1`, `zwp_idle_inhibit_manager_v1`, `ext_idle_notifier_v1` | 1, 1, 2 | etkinleştirmenin otomatik testi yok |
 | imleç kısıtları, göreli imleç, imleç hareketleri | 1, 1, 3 | otomatik testi yok |
 | `zwlr_foreign_toplevel_manager_v1`, `zwp_keyboard_shortcuts_inhibit_manager_v1`, `wl_fixes` | 3, 1, 1 | otomatik testi yok |
 
@@ -70,6 +70,10 @@ Yok: `xdg_toplevel_icon`, XWayland, ekran paylaşımı.
 - `auto`, `WAYLAND_DISPLAY` ya da `WAYLAND_SOCKET` varken asla DRM açmaz.
 - systemd/D-Bus ortamına yalnızca DRM'de dokunulur. `jelwindo-session` ile açıldıysa (`JELWINDO_SESSION=1`) aktarma ve temizlik
   betiğin işidir. Doğrudan açıldıysa, başka grafik oturum varsa ya da yöneticide `WAYLAND_DISPLAY`/`DISPLAY` duruyorsa aktarılmaz.
+- Döşemeye sığmayan kenarlık o pencerede incelir; içerik en az bir mantıksal piksel kalır.
+- `zxdg_toplevel_decoration_v1` her `set_mode`'a configure ile yanıt verir: protokol böyle ister, döngüyü önlemek istemcinin işidir.
+- Yalnızca `RESIZE` isteyen popup tümüyle dışarıdaysa yerinde kalır: küçültmek boyutu sıfırlardı, kaydırmayı istemci istemedi.
+- Boşta kalma engeli, yüzeyi görünmez olduğu an kalkar ve süre o andan sayılır.
 - Bozuk ayar açılışı engellemez, yerleşik ayar kullanılır. Yenilemede başlangıç komutları yeniden çalışmaz.
 - `RLIMIT_NOFILE` yalnızca sunucuda yükseltilir, çocuklarda geri alınır.
 
@@ -84,14 +88,15 @@ Yok: `xdg_toplevel_icon`, XWayland, ekran paylaşımı.
 ## Geç kareler
 
 ```
-eDP-2: 6000 karenin 40 tanesi geç (0 kaçan, 0 hazırken kaçan), en uzunu 10.7 ms; ort. ms
+eDP-2: 6000 karenin 40 tanesi geç (0 kaçan, 0 hazırken kaçan; 0 dinlenmeden sonra, en çok 0.0 ms önce hazır), en uzunu 10.7 ms; ort. ms
 bekleme/çizim/istemci GPU/GPU/ekran: geç 0.1/0.2/1.5/1.8/7.1, tümü ...; en uzun çizim 0.5, gönderim 0.2 ms
 ```
 (Sayılar örnektir.)
 
 - **geç**: vblank'ten en az yarım dönem önce başlamış ama yetişmemiş. İstemci dönemin ortasında commit ettiğinde olağandır.
 - **kaçan**: neredeyse tam bir dönemi varken yetişmemiş. Gerçek takılma budur.
-- **hazırken kaçan**: GPU, vblank'ten 1 ms'den fazla önce bitirmiş, kare yine de çıkmamış. Kusur çekirdek/ekran tarafındadır.
+- **hazırken kaçan**: GPU, vblank'ten 1 ms'den fazla önce bitirmiş, kare yine de çıkmamış. "dinlenmeden sonra": bunlardan,
+  önceki kareden en az 100 ms sonra gelenler. "en çok … önce hazır": en büyük pay. Tek başına kusur kanıtı değildir (aşağıda).
 - Süreler: commit → çizim başı / bizim CPU / istemcinin kendi GPU işi / bizim GPU / hazır → ekran. GPU anları çekirdeğin
   sync_file kayıtlarından, kare çıktıktan sonra okunur; beklenmez ve uyandırmaz. "gönderim" büyükse flip çağrısı bekletiyordur.
 
@@ -109,6 +114,18 @@ bekleme/çizim/istemci GPU/GPU/ekran: geç 0.1/0.2/1.5/1.8/7.1, tümü ...; en u
   açıkken jelwindo sürekli bir çekirdeğin yaklaşık %25'ini harcıyordu. Artık `request_mode` yanıtsız kalır (denemede %24-25 → %0).
   Canlı günlükte geç kare medyanı zen açıkken 54, kapalıyken 17; ama denemede döngü geç kare sayısını değiştirmedi (iki sürümde de
   1-2) ve en uzun süre iki durumda da 10.8 ms. Yani ana neden değil, payı belirsiz.
+
+**`hazırken kaçan` incelemesi (23 Aralık 2026, canlı günlük, 19:57 oturumu).** Dakikada 58-386 kare; `kaçan` ise 0-1.
+
+- Geç kareler ortalama 7.9-8.2 ms önce, yani kaçırdıkları vblank'ten 1.0-1.3 ms önce hazır. Bunun 0.53 ms'si vblank'in kendisi
+  (damga vblank sonudur, kilitlenme başındadır). 1 ms'lik sınır bu yüzden dar: sayının çoğu sınırın hemen ötesinde.
+- Boştaki dakikalar farklı: 60.01 sn'de 100 kare (600 ms arayla), 100'ü de geç; başlangıçtan ekrana ortalama 10.6, en çok 10.8 ms.
+  600 ms, 144.002 Hz'de 86.4 dönemdir; serbest işleyen bir vblank'e göre faz her karede kayar ve hepsi geç kalamazdı. Demek ki ekran
+  saati dinlenmeden sonra kareye göre yeniden başlıyor. Panelin kendini yenilemesi (PSR) ya da benzer bir güç tasarrufu buna uyar,
+  ama **doğrulanmadı**: i915'in PSR durumu root ister.
+- Sonuç: sunucuda gösterilebilen bir hata yok, davranış değiştirilmedi. Gönderim (en çok 1.4-2.5 ms) GPU işiyle aynı anda sürer.
+  Bedeli, dinlenmeden sonraki ilk karede en çok bir dönem gecikmedir. Yeni satırdaki iki sayı iki durumu ayırır. Doğrulamak için
+  `/sys/kernel/debug/dri/*/i915_edp_psr_status` (root) okunabilir ya da `i915.enable_psr=0` ile bir oturum karşılaştırılabilir.
 
 ## Donanım denemesi (23 Aralık 2026, 15:41, `yedek/deneme-154143.log`)
 
@@ -130,6 +147,8 @@ kapandı. jelwindo'ya geri dönüş denenmedi.
 
 ## Bilinen eksikler
 
+- Yazılım imleci çizilirken `overlay_cursor=0` ile `copy_with_damage` imleç hasarında da uyanır: fazladan kopya, görüntü doğrudur.
+  Donanım imlecinde olmaz. Ayırmak her çizim yolunda ikinci bir hasar bölgesi isterdi.
 - **`--renderer cpu` ile hyprpaper açılmaz** ("Missing protocols"). GPU ile aradaki tek global farkı dmabuf'tur; neden büyük
   olasılıkla odur. GPU kaybedilip CPU'ya düşülürse de duvar kâğıdı gidebilir.
 - dmabuf ile verilen imleç görüntüsü yerine ok gösterilir.

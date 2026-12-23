@@ -189,6 +189,9 @@ impl Server {
             return WinBox { content: Rect::new(r.x, r.y, px(size.0, o.scale), px(size.1, o.scale)), border: 0, size };
         }
         let outer = local(w.rect);
+        // Döşemeye sığmayan kenarlık incelir: komşuya ya da ekran dışına taşmaz.
+        let room = (outer.w.min(outer.h) - px(1, o.scale)).max(0) / 2;
+        let b = if w.floating { b } else { b.min(room) };
         let (x, y) = (outer.x + b, outer.y + b);
         if w.floating {
             let content = Rect::new(x, y, px(w.size.0, o.scale), px(w.size.1, o.scale));
@@ -694,14 +697,20 @@ impl Server {
                 let ws = Some(self.ws_ref(id));
                 self.ipc_events.push(IpcEvent::ActiveSpecial { ws, mon });
             }
-        } else if o.ws != id {
-            let old = std::mem::replace(&mut o.ws, id);
-            o.prev_ws = old;
-            for w in self.wins.values_mut().filter(|w| w.pinned && w.ws == old) {
-                w.ws = id;
+        } else {
+            // Özel alan açık kalsaydı istenen alanı örter, yeni pencereler de oraya giderdi.
+            if o.special.take().is_some() {
+                self.ipc_events.push(IpcEvent::ActiveSpecial { ws: None, mon });
             }
-            let name = self.ws_ref(id).name;
-            self.ipc_events.push(IpcEvent::Workspace { id, name });
+            if o.ws != id {
+                let old = std::mem::replace(&mut o.ws, id);
+                o.prev_ws = old;
+                for w in self.wins.values_mut().filter(|w| w.pinned && w.ws == old) {
+                    w.ws = id;
+                }
+                let name = self.ws_ref(id).name;
+                self.ipc_events.push(IpcEvent::Workspace { id, name });
+            }
         }
         debug!("çalışma alanı {id}");
         self.focus_output(oid);
@@ -712,7 +721,8 @@ impl Server {
     }
 
     pub fn switch_ws(&mut self, id: i32) {
-        if self.ws_visible(id) && self.wss.get(&id).map(|w| w.out) == Some(self.focused_out) {
+        let covered = id > 0 && self.out(self.focused_out).is_some_and(|o| o.special.is_some());
+        if !covered && self.ws_visible(id) && self.wss.get(&id).map(|w| w.out) == Some(self.focused_out) {
             return;
         }
         // Boş alan nerede kalmış olursa olsun odaktaki ekranda açılır.
@@ -728,7 +738,8 @@ impl Server {
             return w.id;
         }
         let id = if full == "special:special" { -99 } else { -98 };
-        let id = (id..-1).find(|i| !self.wss.contains_key(i)).unwrap_or(-1);
+        // Olağan aralık dolunca aşağı doğru sürer: iki ad bir kimliği paylaşmaz.
+        let id = (id..-1).chain((i32::MIN..-99).rev()).find(|i| !self.wss.contains_key(i)).unwrap_or(-1);
         self.ensure_ws(id, Some(full));
         id
     }

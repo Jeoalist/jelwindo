@@ -21,16 +21,17 @@ Bir test düşerse sunucu günlüğünün son 40 satırı basılır.
 | `tests/common/mod.rs` | `Srv`: sunucuyu başlatır, IPC ile girdi gönderir, screencopy ile piksel okur; yalnızca kendi sürecini öldürür |
 | `tests/common/client.rs` | `Client`: jw-wire üstünde istemci. Pencere, popup, katman, kilit; configure'ları kendisi onaylar, tüm olayları kaydeder. `auto = false` yanıtsız istemci yapar |
 | `tests/arac_denetimi.rs` | Test istemcisinin weston'a karşı denetimi (weston yoksa atlanır) ve JSON okuyucu |
-| `tests/pencereler.rs` | 17 uçtan uca test |
-| `tests/kotu_istemciler.rs` | 9 kötü istemci testi; her birinin sonunda yeni bir istemci pencere açıp kapatabilmelidir |
+| `tests/pencereler.rs` | 22 uçtan uca test |
+| `tests/kotu_istemciler.rs` | 10 kötü istemci testi; her birinin sonunda yeni bir istemci pencere açıp kapatabilmelidir |
 | `scripts/dene-uygulamalar.sh` | Gerçek uygulamalar `test-env.sh` içinde, 1920x1200, ölçek 1.5; HOME da geçicidir |
 
 **pencereler:** tek pencere ve kenarlık pikselleri, 2-4 pencerede döşeme ve kapanınca yeniden yerleşme, odak (fare, tıklama, IPC), tuşların
 yalnızca odaktakine gitmesi, kısayolun sızmaması, workspace, yer ayıran çubuk, klavyeyi alan katman (jestart durumu), popup yeri/dönmesi/kapanması,
-tam ekran, `killactive`, ayar yenileme ve bozuk ayar, PNG, `--exit-after`, Ctrl+Alt+Backspace, oturum kilidi (kilit programı ölse de kilitli).
+tam ekran, `killactive`, ayar yenileme ve bozuk ayar, PNG, `--exit-after`, Ctrl+Alt+Backspace, oturum kilidi (kilit programı ölse de kilitli),
+sığmayan kenarlık, 101 özel alan, gizlenen boşta kalma engeli.
 
 **kotu_istemciler:** bozuk iletiler, rastgele veri, olmayan/yanlış türde nesne, geçersiz ya da yok edilmiş tampon, kısaltılmış shm havuzu, hiç okumayan
-istemci, her aşamada kopma, yanıtsız istemci, 20.000 yüzey + 100 pencere, protokol hatası ve başkasının kilidini açma denemesi.
+istemci, her aşamada kopma, yanıtsız istemci, 20.000 yüzey + 100 pencere, kesirli viewport kaynağı, protokol hatası ve başkasının kilidini açma denemesi.
 
 ## Sonuçlar (23 Aralık 2026)
 
