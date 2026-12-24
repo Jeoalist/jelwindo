@@ -9,6 +9,9 @@ use std::cell::RefCell;
 use std::io::Read;
 use std::rc::Rc;
 
+/// Bir istemcinin pencere, popup, katman, boşta bildirimi ve boşta engeli sayılarının her biri için sınır.
+const MAX_ROLES: usize = 1024;
+
 /// wl_surface'e bağlı xdg_surface durumu.
 #[derive(Default)]
 pub struct XdgSurf {
@@ -241,6 +244,9 @@ impl Server {
         match op {
             req::GET_TOPLEVEL => {
                 let n = a.uint();
+                if !self.role_room(c, self.wins.values().filter(|w| w.client == c).count()) {
+                    return;
+                }
                 let wid = self.new_id() as Wid;
                 if has_role || !self.set_role(sid, Role::Toplevel(wid)) {
                     return self.perr(c, id, error::ALREADY_CONSTRUCTED, "xdg_surface'in rolü var");
@@ -256,6 +262,9 @@ impl Server {
             }
             req::GET_POPUP => {
                 let (n, parent, pos) = (a.uint(), a.uint(), a.uint());
+                if !self.role_room(c, self.popups.values().filter(|p| p.client == c).count()) {
+                    return;
+                }
                 let parent = match self.obj(c, parent).map(|o| &o.data) {
                     Some(Obj::XdgSurface(p)) => Some(*p),
                     _ => None,
@@ -559,6 +568,14 @@ impl Server {
         for k in self.wins.values_mut().filter(|k| k.parent == Some(wid)) {
             k.parent = w.parent;
         }
+    }
+
+    /// Bunların listeleri baştan sona taranır; on binlercesi oturumu saniyelerce dondurur.
+    pub fn role_room(&mut self, c: Cid, have: usize) -> bool {
+        if have >= MAX_ROLES {
+            self.perr(c, 1, proto::wl_display::error::NO_MEMORY, "çok fazla pencere, popup, katman, boşta bildirimi ya da engeli");
+        }
+        have < MAX_ROLES
     }
 
     // ---- popup ----

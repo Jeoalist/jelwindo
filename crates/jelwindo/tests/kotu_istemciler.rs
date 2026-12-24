@@ -321,3 +321,42 @@ fn deep_subsurface_chains() {
     s.wait("halka reddedilsin", || c.is_closed());
     s.assert_healthy();
 }
+
+/// Pencere, popup, katman ve boşta nesnelerinin listeleri taranır: 40 bin popup'ı yıkmak oturumu 7 sn donduruyordu.
+#[test]
+fn too_many_windows_popups_layers_and_idle_objects() {
+    use ext_idle_notifier_v1::{INTERFACE as N, req::GET_IDLE_NOTIFICATION};
+    use zwp_idle_inhibit_manager_v1::{INTERFACE as I, req::CREATE_INHIBITOR};
+    let s = Srv::start();
+    let good = s.client();
+    s.window(&good, "iyi", 0x00ffff);
+    for kind in 0..5 {
+        let c = s.client();
+        // Yanıt verilmez: pencereler eşlenmeden kalır.
+        c.with(|i| i.auto = false);
+        let first = if kind == 1 { c.toplevel("k", 0) } else { c.surface() };
+        let mut top = first;
+        let mut add = |c: &Client| match kind {
+            0 => _ = c.toplevel("k", 0),
+            1 => top = c.popup(top, (0, 0, 1, 1), (10, 10), 0, None, 0),
+            2 => _ = c.layer("k", 1, 0, (10, 10), 0, 0, 0),
+            3 => {
+                let (m, seat, o) = (c.global(&N), c.global(&wl_seat::INTERFACE), c.obj(&ext_idle_notification_v1::INTERFACE));
+                c.req(m, &N, GET_IDLE_NOTIFICATION, &[Arg::NewId(o), Arg::Uint(100_000), Arg::Object(seat)]);
+            }
+            _ => {
+                let (m, o) = (c.global(&I), c.obj(&zwp_idle_inhibitor_v1::INTERFACE));
+                c.req(m, &I, CREATE_INHIBITOR, &[Arg::NewId(o), Arg::Object(first)]);
+            }
+        };
+        (0..1000).for_each(|_| add(&c));
+        s.sync(&c);
+        assert!(!c.is_closed(), "{kind}: 1000 tanesi olağan sayılmalı");
+        (0..100).for_each(|_| add(&c));
+        s.wait("sınırı aşan koparılsın", || c.is_closed());
+        assert_eq!(c.last(1, "error", |e| e.u(1)), Some(wl_display::error::NO_MEMORY), "{kind}");
+        s.kill_client(c);
+    }
+    s.sync(&good);
+    s.assert_healthy();
+}

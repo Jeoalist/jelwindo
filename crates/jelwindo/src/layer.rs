@@ -102,6 +102,9 @@ impl Server {
         }
         let (n, s, o, layer, ns) = (a.uint(), a.uint(), a.uint(), a.uint(), a.str());
         let Some(sid) = self.surf_arg(c, s) else { return };
+        if !self.role_room(c, self.layers.values().filter(|l| l.client == c).count()) {
+            return;
+        }
         let lid = self.new_id();
         if layer > 3 {
             return self.perr(c, id, error::INVALID_LAYER, "geçersiz katman");

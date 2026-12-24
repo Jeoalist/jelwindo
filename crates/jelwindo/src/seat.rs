@@ -739,6 +739,9 @@ impl Server {
         }
         let (n, s) = (a.uint(), a.uint());
         let Some(sid) = self.surf_arg(c, s) else { return };
+        if !self.role_room(c, self.idle_inhibitors.iter().filter(|i| i.0 == c).count()) {
+            return;
+        }
         self.new_obj(c, n, &proto::zwp_idle_inhibitor_v1::INTERFACE, 1, Obj::IdleInhibitor(sid));
         self.idle_inhibitors.push((c, n, sid));
         self.idle_changed();
@@ -750,6 +753,9 @@ impl Server {
             return;
         }
         let (n, ms) = (a.uint(), a.uint());
+        if !self.role_room(c, self.idle.iter().filter(|i| i.client == c).count()) {
+            return;
+        }
         let id = self.new_id();
         self.new_obj(c, n, &proto::ext_idle_notification_v1::INTERFACE, ver, Obj::IdleNotification(id));
         self.idle.push(IdleNotif {
