@@ -2,6 +2,7 @@
 
 use jw_config::Color;
 use jw_config::toml::{Item, Table, Value, parse};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -241,7 +242,10 @@ pub fn save_state(entries: &[Entry]) -> std::io::Result<()> {
         s += &format!("\n[[wallpaper]]\noutput = {}\npath = {}\nfit = \"{}\"\n", quote(&e.output), quote(p), e.fit.name());
     }
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, s)?;
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(s.as_bytes())?;
+    // Veri diske inmeden ad değişirse elektrik kesintisi boş ya da yarım dosya bırakabilir.
+    f.sync_all()?;
     std::fs::rename(tmp, path)
 }
 
