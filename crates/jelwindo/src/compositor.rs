@@ -112,6 +112,8 @@ pub struct Surface {
 }
 
 const LOG_LEN: usize = 16;
+/// İç içe alt yüzey sınırı; `scene.rs` zaten 32 kattan derinini çizmez.
+const MAX_DEPTH: usize = 64;
 
 impl Surface {
     fn new(id: Sid, client: Cid, obj: u32) -> Surface {
@@ -289,7 +291,7 @@ impl Server {
     }
 
     fn effectively_sync(&self, mut sid: Sid) -> bool {
-        for _ in 0..64 {
+        for _ in 0..MAX_DEPTH {
             match self.surfs.get(&sid).and_then(|s| s.sub.as_ref()) {
                 Some(s) if s.sync => return true,
                 Some(s) => sid = s.parent,
@@ -471,7 +473,7 @@ impl Server {
     }
 
     pub fn root(&self, mut sid: Sid) -> Sid {
-        for _ in 0..64 {
+        for _ in 0..MAX_DEPTH {
             match self.surfs.get(&sid).and_then(|s| s.sub.as_ref()) {
                 Some(s) => sid = s.parent,
                 None => break,
@@ -543,6 +545,9 @@ impl Server {
         if self.root(p) == s {
             return self.perr(c, id, error::BAD_PARENT, "yüzey kendi altına bağlanamaz");
         }
+        if !self.sub_depth_ok(s, p) {
+            return self.perr(c, id, error::BAD_PARENT, "alt yüzeyler çok derin");
+        }
         if self.surfs.get(&s).is_some_and(|x| x.sub.is_some()) || !self.set_role(s, Role::Sub) {
             return self.perr(c, id, error::BAD_SURFACE, "yüzeyin zaten rolü var");
         }
@@ -556,6 +561,29 @@ impl Server {
         let out = self.surfs.get(&p).and_then(|p| p.out);
         self.set_tree_output(s, out);
         self.new_obj(c, n, &proto::wl_subsurface::INTERFACE, 1, Obj::Subsurface(s));
+    }
+
+    /// `s`, altındakilerle birlikte `p`'ye bağlanınca ağaç `MAX_DEPTH`'i aşmıyor mu? `apply` özyinelidir; derinliği
+    /// istemci seçseydi yığını taşırıp oturumu düşürebilirdi.
+    fn sub_depth_ok(&self, s: Sid, p: Sid) -> bool {
+        let (mut depth, mut at) = (1, p);
+        while let Some(sub) = self.surfs.get(&at).and_then(|x| x.sub.as_ref()) {
+            (depth, at) = (depth + 1, sub.parent);
+        }
+        let mut level = vec![s];
+        while depth < MAX_DEPTH {
+            // `children` yüzeyin kendisini de tutar.
+            let kids = |k: &Sid| {
+                let (me, list) = (*k, self.surfs.get(k).map(|x| x.pend_children.as_ref().unwrap_or(&x.children)));
+                list.into_iter().flatten().copied().filter(move |k| *k != me)
+            };
+            level = level.iter().flat_map(kids).collect();
+            if level.is_empty() {
+                return true;
+            }
+            depth += 1;
+        }
+        false
     }
 
     pub fn subsurface_req(&mut self, c: Cid, id: u32, op: u16, sid: Sid, a: &mut Args) {

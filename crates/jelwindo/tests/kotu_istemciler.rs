@@ -281,3 +281,43 @@ fn fractional_viewport_source_needs_a_destination() {
     }
     s.assert_healthy();
 }
+
+fn subsurface(c: &Client, s: u32, parent: u32) -> u32 {
+    let m = c.global(&wl_subcompositor::INTERFACE);
+    let o = c.obj(&wl_subsurface::INTERFACE);
+    let args = [Arg::NewId(o), Arg::Object(s), Arg::Object(parent)];
+    c.req(m, &wl_subcompositor::INTERFACE, wl_subcompositor::req::GET_SUBSURFACE, &args);
+    o
+}
+
+/// Eşzamanlı alt yüzey zinciri kök commit'inde özyinelemeyle uygulanır; sınırsız derinlik yığını taşırıyordu.
+#[test]
+fn deep_subsurface_chains() {
+    let s = Srv::start();
+    let make = |c: &Client, n: usize, down: bool| {
+        let v: Vec<u32> = (0..n).map(|_| c.surface()).collect();
+        let link = |i: usize| {
+            subsurface(c, v[i + 1], v[i]);
+            if i % 500 == 0 {
+                s.pump();
+            }
+        };
+        if down { (0..n - 1).for_each(link) } else { (0..n - 1).rev().for_each(link) }
+        // Her birinin saklı durumu olsun; kök en son.
+        v.iter().rev().for_each(|k| c.commit(*k));
+        v
+    };
+    for down in [true, false] {
+        let c = s.client();
+        make(&c, 30_000, down);
+        s.wait("derin zincir reddedilsin", || c.is_closed());
+        assert_eq!(c.last(1, "error", |e| e.u(1)), Some(wl_subcompositor::error::BAD_PARENT));
+    }
+    // Olağan derinlik geçerli; ama uçları birleştirip halka yapılamaz.
+    let c = s.client();
+    let v = make(&c, 64, false);
+    s.sync(&c);
+    subsurface(&c, v[0], v[63]);
+    s.wait("halka reddedilsin", || c.is_closed());
+    s.assert_healthy();
+}
