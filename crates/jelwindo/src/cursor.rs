@@ -50,7 +50,8 @@ fn resample(src: &[u8], stride: usize, sw: i32, sh: i32, alpha: bool, w: i32, h:
 
 fn from_surface(s: &Surface, b: &Buffer, scale: f64, hot: (i32, i32)) -> Option<CursorImg> {
     let (w, h) = (px(s.size.0, scale), px(s.size.1, scale));
-    if w > 512 || h > 512 || s.transform != Transform::Normal || s.vp_src.is_some() {
+    // Dev tamponu imleç boyuna indirmek her commit'te yüzlerce ms sürerdi.
+    if w > 512 || h > 512 || b.w > 2048 || b.h > 2048 || s.transform != Transform::Normal || s.vp_src.is_some() {
         return None;
     }
     let pixels = match &b.kind {

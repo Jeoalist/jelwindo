@@ -429,3 +429,34 @@ fn extreme_surface_offsets() {
     assert!(!c.is_closed());
     s.assert_healthy();
 }
+
+/// 64 megapiksellik tamponu 16x16 imlece küçültmek her commit'te sunucuyu 300 ms tutuyordu.
+#[test]
+fn huge_cursor_buffer_is_not_resampled() {
+    let s = Srv::start();
+    let c = s.client();
+    let p = c.pointer();
+    s.window(&c, "k", 0x808080);
+    let r = s.rect("k").unwrap();
+    s.point(r.0 + 20, r.1 + 20);
+    s.wait("fare girsin", || c.has(p, "enter"));
+    let serial = c.last(p, "enter", |e| e.u(0)).unwrap();
+    let k = c.surface();
+    let (m, v) = (c.global(&wp_viewporter::INTERFACE), c.obj(&wp_viewport::INTERFACE));
+    c.req(m, &wp_viewporter::INTERFACE, wp_viewporter::req::GET_VIEWPORT, &[Arg::NewId(v), Arg::Object(k)]);
+    c.req(v, &wp_viewport::INTERFACE, wp_viewport::req::SET_DESTINATION, &[Arg::Int(16), Arg::Int(16)]);
+    c.req(p, &wl_pointer::INTERFACE, wl_pointer::req::SET_CURSOR, &[Arg::Uint(serial), Arg::Object(k), Arg::Int(0), Arg::Int(0)]);
+    // Seyrek dosya: okunsa da yalnızca boş sayfa eşlenir.
+    let (bw, bh) = (16384, 4096);
+    let f = File::from(jw_sys::memfd("dev", &[], false).unwrap());
+    f.set_len(bw as u64 * bh as u64 * 4).unwrap();
+    let b = c.buffer(&f.into(), bw * bh * 4, 0, bw, bh, bw * 4);
+    s.sync(&c);
+    let t = Instant::now();
+    for _ in 0..10 {
+        c.attach(k, b, 16, 16);
+        s.sync(&c);
+    }
+    assert!(!c.is_closed());
+    assert!(t.elapsed() < Duration::from_secs(1), "10 commit {:?} sürdü", t.elapsed());
+}
