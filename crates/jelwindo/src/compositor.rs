@@ -313,6 +313,10 @@ impl Server {
             }
         }
         if !self.pre_commit(c, sid, &p) {
+            // Az önce kilitlendi; kimseye geçmezse belleği istemci gittikten sonra da kalırdı.
+            if let Some(b) = p.buffer.flatten() {
+                self.unlock_buf(b);
+            }
             return;
         }
         if self.effectively_sync(sid) {

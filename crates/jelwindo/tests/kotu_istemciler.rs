@@ -360,3 +360,20 @@ fn too_many_windows_popups_layers_and_idle_objects() {
     s.sync(&good);
     s.assert_healthy();
 }
+
+/// configure onaylanmadan tampon bağlamak hatadır; o tamponun eşlemesi istemciyle birlikte gitmeli.
+#[test]
+fn rejected_commit_does_not_leak_its_buffer() {
+    let s = Srv::start();
+    let maps = || std::fs::read_to_string(format!("/proc/{}/maps", s.pid())).unwrap().matches("memfd:test").count();
+    for _ in 0..5 {
+        let c = s.client();
+        c.with(|i| i.auto = false);
+        let w = c.toplevel("erken", 0);
+        c.attach(w, c.solid(10, 10, 0), 10, 10);
+        s.wait("erken tampon reddedilsin", || c.is_closed());
+        s.kill_client(c);
+    }
+    s.wait("havuzlar bırakılsın", || maps() == 0);
+    s.assert_healthy();
+}

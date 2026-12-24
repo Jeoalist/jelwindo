@@ -358,6 +358,9 @@ impl Srv {
         }
     }
     /// SIGTERM: düzgün kapanış.
+    pub fn pid(&self) -> u32 {
+        self.child.borrow().id()
+    }
     pub fn terminate(&self) {
         kill("-TERM", self.child.borrow().id() as i64);
     }
