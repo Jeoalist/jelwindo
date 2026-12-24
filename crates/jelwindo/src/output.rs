@@ -293,8 +293,10 @@ impl Server {
             o.dirty = true;
             if changed {
                 info!("çıktı {}: {}x{}@{} mHz, ölçek {scale}, konum {x},{y}", o.info.name, o.w, o.h, o.info.refresh_mhz);
-                o.targets.clear();
                 o.history.clear();
+                if let Some(i) = self.outs.iter().position(|o| o.id == id) {
+                    self.drop_targets(i);
+                }
                 self.output_changed(id);
             }
         }

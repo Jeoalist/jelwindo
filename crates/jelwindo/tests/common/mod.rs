@@ -91,7 +91,7 @@ pub struct Srv {
     child: RefCell<Child>,
     pub dir: PathBuf,
     ipc: PathBuf,
-    display: PathBuf,
+    pub display: PathBuf,
     clients: RefCell<Vec<Client>>,
 }
 

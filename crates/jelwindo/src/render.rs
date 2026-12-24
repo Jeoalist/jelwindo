@@ -248,7 +248,7 @@ impl Server {
         self.damage_all();
     }
 
-    fn drop_targets(&mut self, i: usize) {
+    pub fn drop_targets(&mut self, i: usize) {
         for s in std::mem::take(&mut self.outs[i].targets) {
             if let Some(fb) = s.fb {
                 self.backend.destroy_fb(fb);

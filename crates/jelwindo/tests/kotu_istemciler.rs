@@ -460,3 +460,34 @@ fn huge_cursor_buffer_is_not_resampled() {
     assert!(!c.is_closed());
     assert!(t.elapsed() < Duration::from_secs(1), "10 commit {:?} sürdü", t.elapsed());
 }
+
+/// Kip, ölçek ya da konum değişince eski ekran tamponları arka uca geri verilmeli. İç içe sunucuda bunlar dışarıdakinin
+/// tuttuğu dmabuf'lardır; KMS'te sızan her takım ekran boyunda video belleğidir.
+#[test]
+fn output_changes_do_not_leak_framebuffers() {
+    if std::env::var("JW_TEST_RENDERER").as_deref() != Ok("gpu") {
+        return;
+    }
+    let host = Srv::start();
+    let conf = |scale: f64| config("", "").replace("scale = 1.0", &format!("scale = {scale}"));
+    assert_ne!(conf(1.0), conf(1.5), "ayardaki ölçek satırı bulunamadı");
+    let s = Srv::with_env(&conf(1.0), &["--backend", "nested"], &[("WAYLAND_DISPLAY", host.display.to_str().unwrap())]);
+    let held = || {
+        let fds = std::fs::read_dir(format!("/proc/{}/fd", host.pid())).unwrap().flatten();
+        fds.filter(|f| std::fs::read_link(f.path()).is_ok_and(|l| l.to_string_lossy().contains("dmabuf"))).count()
+    };
+    s.wait("ilk kareler", || held() > 0);
+    let step = |scale: f64| {
+        s.write_config(&conf(scale));
+        s.wait("ölçek", || s.ipc("j/monitors").contains(&format!("\"scale\": {scale},")));
+        s.idle(100);
+        held()
+    };
+    step(1.5);
+    let first = step(1.0);
+    for _ in 0..4 {
+        step(1.5);
+        step(1.0);
+    }
+    assert!(held() <= first + 1, "dışarıdaki sunucudaki dmabuf'lar {first} -> {}", held());
+}
