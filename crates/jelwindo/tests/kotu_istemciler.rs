@@ -398,3 +398,34 @@ fn destroyed_subsurface_releases_its_cached_callbacks() {
     let freed = |id| c.with(|i| i.events.iter().any(|e| e.name == "delete_id" && e.u(0) == id));
     assert!(freed(cb) && freed(fb), "istemci kimlikleri yeniden kullanamaz");
 }
+
+#[test]
+fn extreme_surface_offsets() {
+    let s = Srv::start();
+    let c = s.client();
+    let p = c.pointer();
+    let w = s.window(&c, "k", 0x808080);
+    let r = s.rect("k").unwrap();
+    s.point(r.0 + 20, r.1 + 20);
+    s.wait("fare girsin", || c.has(p, "enter"));
+    let serial = c.last(p, "enter", |e| e.u(0)).unwrap();
+    let cur = c.surface();
+    for (x, y) in [(i32::MAX, i32::MAX), (i32::MIN, i32::MIN), (i32::MAX - 100, 0), (7, i32::MIN + 5)] {
+        // İç içe iki alt yüzey ve imleç aynı uç değerle.
+        let (k, k2) = (c.surface(), c.surface());
+        for (k, o) in [(k2, subsurface(&c, k2, k)), (k, subsurface(&c, k, w))] {
+            c.req(o, &wl_subsurface::INTERFACE, wl_subsurface::req::SET_POSITION, &[Arg::Int(x), Arg::Int(y)]);
+            c.attach(k, c.solid(50, 50, 0xffffff), 50, 50);
+        }
+        c.commit(w);
+        let args = [Arg::Uint(serial), Arg::Object(cur), Arg::Int(y), Arg::Int(x)];
+        c.req(p, &wl_pointer::INTERFACE, wl_pointer::req::SET_CURSOR, &args);
+        c.req(cur, &wl_surface::INTERFACE, wl_surface::req::OFFSET, &[Arg::Int(x), Arg::Int(y)]);
+        c.attach(cur, c.solid(16, 16, 0xffffff), 16, 16);
+        s.sync(&c);
+        s.point(r.0 + 30, r.1 + 30);
+        s.idle(30);
+    }
+    assert!(!c.is_closed());
+    s.assert_healthy();
+}

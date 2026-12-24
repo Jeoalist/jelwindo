@@ -112,6 +112,12 @@ pub struct Surface {
 }
 
 const LOG_LEN: usize = 16;
+
+/// İstemcinin seçtiği konum: sahne hesabı `i32`'yi taşırmasın.
+fn near(v: i32) -> i32 {
+    v.clamp(-(1 << 20), 1 << 20)
+}
+
 /// İç içe alt yüzey sınırı; `scene.rs` zaten 32 kattan derinini çizmez.
 const MAX_DEPTH: usize = 64;
 
@@ -365,7 +371,7 @@ impl Server {
             input_changed = s.input != i;
             s.input = i;
         }
-        s.delta = (s.delta.0.saturating_add(p.offset.0), s.delta.1.saturating_add(p.offset.1));
+        s.delta = (near(s.delta.0.saturating_add(p.offset.0)), near(s.delta.1.saturating_add(p.offset.1)));
         s.frames.extend(p.frames);
         let stale = std::mem::replace(&mut s.feedbacks, p.feedbacks);
 
@@ -597,7 +603,7 @@ impl Server {
         let Some(sub) = self.surfs.get_mut(&sid).and_then(|s| s.sub.as_mut()) else { return };
         let parent = sub.parent;
         match op {
-            req::SET_POSITION => sub.pend_pos = Some((a.int(), a.int())),
+            req::SET_POSITION => sub.pend_pos = Some((near(a.int()), near(a.int()))),
             req::PLACE_ABOVE | req::PLACE_BELOW => {
                 let other = a.uint();
                 let other = self.surf_arg(c, other);
