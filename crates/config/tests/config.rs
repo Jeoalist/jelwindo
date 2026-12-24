@@ -16,7 +16,7 @@ fn syntax_line(text: &str) -> u32 {
 fn default_config_carries_the_users_setup() {
     let (c, w) = ok(DEFAULT_CONFIG);
     assert_eq!(w, []);
-    assert_eq!(c.binds.len(), 58);
+    assert_eq!(c.binds.len(), 68);
     assert_eq!(c.rules.len(), 5);
     assert_eq!(c.startup.len(), 3);
     assert!(!DEFAULT_CONFIG.contains("/home/"));
@@ -27,7 +27,7 @@ fn default_config_carries_the_users_setup() {
     assert_eq!((c.general.layout, d.general.layout), (LayoutKind::Scroll, LayoutKind::Dwindle));
     let general = General { layout: d.general.layout, ..c.general.clone() };
     assert_eq!((&general, &c.colors, &c.input, &c.cursor), (&d.general, &d.colors, &d.input, &d.cursor));
-    assert_eq!(c.scroll, d.scroll);
+    assert_eq!((&c.scroll, &c.xwayland), (&d.scroll, &d.xwayland));
 
     let on = |key: &str| -> Vec<&Action> {
         let t = Trigger::parse(key).unwrap();
@@ -53,6 +53,14 @@ fn gemini_binds_dedupe_to_one() {
     // Farklı eylemler korunur.
     let (c, _) = ok("[[bind]]\nkey = \"SUPER+F\"\naction = \"fullscreen\"\n[[bind]]\nkey = \"SUPER+F\"\naction = \"exec\"\narg = \"x\"\n");
     assert_eq!(dedupe_binds(c.binds.iter()).len(), 2);
+}
+
+#[test]
+fn xwayland_section() {
+    let (c, w) = ok("[xwayland]\nenabled = false\npath = \"~/bin/xws\"\n");
+    assert_eq!((c.xwayland, w.len()), (Xwayland { enabled: false, path: "/home/u/bin/xws".into() }, 0));
+    let (c, w) = ok("[xwayland]\nenabled = \"evet\"\npath = \" \"\nport = 1\n");
+    assert_eq!((c.xwayland, w.len()), (Config::default().xwayland, 3));
 }
 
 #[test]
@@ -195,7 +203,7 @@ fn load_paths() {
     let dir = std::env::temp_dir().join(format!("jw-config-test-{}", std::process::id()));
     let file = dir.join("sub/config.toml");
     let (c, w) = Config::load_or_create(&file).unwrap();
-    assert!(w.is_empty() && c.binds.len() == 58);
+    assert!(w.is_empty() && c.binds.len() == 68);
     std::fs::write(&file, b"a = 1\n\xff").unwrap();
     // Var olan dosya ezilmez.
     assert!(matches!(Config::load_or_create(&file), Err(LoadError::Syntax { line: 2, .. })));

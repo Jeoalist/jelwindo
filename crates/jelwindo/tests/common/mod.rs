@@ -51,6 +51,8 @@ pub fn config(general: &str, tail: &str) -> String {
     } else {
         general.to_string()
     };
+    // X11 istenmeyen testte ekran numarası, kilit ve soket ayrılmasın.
+    let x11 = if tail.contains("[xwayland]") { "" } else { "[xwayland]\nenabled = false" };
     format!(
         r##"[general]
 {general}
@@ -61,6 +63,7 @@ inactive_border = "#0000ff"
 [[output]]
 name = "*"
 scale = 1.0
+{x11}
 [startup]
 commands = []
 [[bind]]
@@ -103,6 +106,10 @@ impl Srv {
 
     /// Sunucuyu özel dizinlerle, temiz ortamda ve headless başlatır.
     pub fn with(cfg: &str, extra: &[&str]) -> Srv {
+        Srv::with_env(cfg, extra, &[])
+    }
+
+    pub fn with_env(cfg: &str, extra: &[&str], env: &[(&str, &str)]) -> Srv {
         let dir = std::env::temp_dir().join(format!("jwt{}-{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
         for d in ["run", "config/jelwindo", "state", "cache", "home"] {
             fs::create_dir_all(dir.join(d)).unwrap();
@@ -129,6 +136,8 @@ impl Srv {
             .env("XDG_CONFIG_HOME", dir.join("config"))
             .env("XDG_STATE_HOME", dir.join("state"))
             .env("XDG_CACHE_HOME", dir.join("cache"))
+            .env("JW_X11_LOCK_DIR", &dir)
+            .envs(env.iter().copied())
             .stdin(Stdio::null())
             .stdout(log.try_clone().unwrap())
             .stderr(log)
@@ -348,6 +357,10 @@ impl Srv {
             panic!("sunucu öldü: {st}");
         }
     }
+    /// SIGTERM: düzgün kapanış.
+    pub fn terminate(&self) {
+        kill("-TERM", self.child.borrow().id() as i64);
+    }
     pub fn wait_exit(&self, max: Duration) -> Option<ExitStatus> {
         let end = Instant::now() + max;
         while Instant::now() < end {
@@ -402,6 +415,10 @@ impl Shot {
     pub fn contains(&self, rgb: u32) -> bool {
         (0..self.h).any(|y| (0..self.w).any(|x| self.at(x, y) == rgb))
     }
+}
+
+pub fn kill(sig: &str, pid: i64) {
+    assert!(pid > 1 && Command::new("kill").args([sig, &pid.to_string()]).status().unwrap().success());
 }
 
 fn find(dir: &Path, ok: impl Fn(&str) -> bool) -> Option<PathBuf> {

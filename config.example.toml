@@ -42,6 +42,10 @@ workspace_swipe = true      # 3 parmak yatay
 theme = "default"
 size = 24
 
+[xwayland]                  # X11 programları (Steam...); xwayland-satellite kuruluysa ilk X11 programıyla başlar
+enabled = true              # değişikliği sonraki oturumda geçerli olur
+path = "xwayland-satellite"
+
 [[output]]
 name = "*"                  # her ekran; belirli bir ekran için "eDP-2"
 mode = "preferred"          # veya "1920x1200@144"
@@ -239,6 +243,57 @@ key = "SUPER+0"
 action = "workspace"
 arg = "10"
 
+# Sayısal tuş takımı, SUPER'siz: Num Lock KAPALIYKEN 1-9 ve 0 çalışma alanı seçer, açıkken sayı yazar.
+[[bind]]
+key = "KP_End"               # 1
+action = "workspace"
+arg = "1"
+
+[[bind]]
+key = "KP_Down"               # 2
+action = "workspace"
+arg = "2"
+
+[[bind]]
+key = "KP_Next"               # 3
+action = "workspace"
+arg = "3"
+
+[[bind]]
+key = "KP_Left"               # 4
+action = "workspace"
+arg = "4"
+
+[[bind]]
+key = "KP_Begin"               # 5
+action = "workspace"
+arg = "5"
+
+[[bind]]
+key = "KP_Right"               # 6
+action = "workspace"
+arg = "6"
+
+[[bind]]
+key = "KP_Home"               # 7
+action = "workspace"
+arg = "7"
+
+[[bind]]
+key = "KP_Up"               # 8
+action = "workspace"
+arg = "8"
+
+[[bind]]
+key = "KP_Prior"               # 9
+action = "workspace"
+arg = "9"
+
+[[bind]]
+key = "KP_Insert"               # 0
+action = "workspace"
+arg = "10"
+
 [[bind]]
 key = "SUPER+SHIFT+1"
 action = "movetoworkspace"
@@ -381,7 +436,7 @@ locked = true
 # ------------------------------------------------------------ Pencere kuralları
 # app_id / title: yalnızca ^ $ .* ve \. desteklenir; ^ $ yoksa metnin içinde aranır.
 # Hyprland'daki "suppress maximize", XWayland sürükleme ve gemini-sidebar animasyon kurallarının
-# karşılığı yoktur: jelwindo'da animasyon ve XWayland bulunmaz.
+# karşılığı yoktur. X11 pencerelerinde app_id, pencerenin WM_CLASS sınıfıdır.
 
 [[rule]]                    # Hyprland'daki konum (20, alttan 120) desteklenmez, yalnızca yüzer açılır
 app_id = "^hyprland-run$"

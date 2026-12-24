@@ -63,6 +63,12 @@ wait_ready() {
                 export WAYLAND_DISPLAY=$display
                 HYPRLAND_INSTANCE_SIGNATURE=$(basename -- "$(dirname -- "$lock")")
                 export HYPRLAND_INSTANCE_SIGNATURE
+                # jelwindo'nun X11 ekranı; yoksa (xwayland-satellite kurulu değil) DISPLAY hiç aktarılmaz.
+                if [[ -r ${lock%/*}/x11-display ]]; then
+                    read -r DISPLAY <"${lock%/*}/x11-display"
+                    export DISPLAY
+                    vars+=(DISPLAY)
+                fi
                 return 0
             fi
         done

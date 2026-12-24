@@ -38,6 +38,8 @@ pub mod tok {
     pub const SIGNAL: u64 = 5 << 32;
     pub const INOTIFY: u64 = 6 << 32;
     pub const IPC: u64 = 7 << 32;
+    pub const X11: u64 = 8 << 32;
+    pub const SATELLITE: u64 = 9 << 32;
 }
 
 /// Zamanlayıcı türleri; hepsi tek timerfd'yi paylaşır.
@@ -54,6 +56,8 @@ pub enum Tm {
     Cursor,
     Listen,
     Exit,
+    /// Çöken xwayland-satellite'ten sonra yeniden dinleme.
+    X11,
     /// Kopan IPC/kilit gibi durumlarda bir kez daha dene.
     Ping,
 }
@@ -127,6 +131,7 @@ pub struct Server {
     pub last_activity: u64,
     pub data: crate::data::Data,
 
+    pub x11: crate::xwayland::X11,
     pub ipc: Option<Ipc>,
     ipc_fds: Vec<(RawFd, bool)>,
     pub ipc_events: Vec<IpcEvent>,
@@ -211,9 +216,16 @@ impl Server {
                 Err(e) => warn!("ayar dizini izlenemiyor ({}): {e}", dir.display()),
             }
         }
+        let x11 = crate::xwayland::X11::open(&cfg);
+        for (n, fd) in x11.fds().into_iter().enumerate() {
+            ep.add(fd, tok::X11 + n as u64, true, false)?;
+        }
         let ipc = match Ipc::new(&opts.runtime_dir, &jw_ipc::make_signature()) {
             Ok(mut i) => {
                 i.set_test_enabled(opts.test_ipc);
+                if let Some(Err(e)) = x11.display().map(|d| i.set_x11_display(&d)) {
+                    warn!("x11-display yazılamadı: {e}");
+                }
                 if let Err(e) = i.set_wayland_display(&socket_name) {
                     warn!("hyprland.lock yazılamadı: {e}");
                 }
@@ -267,6 +279,7 @@ impl Server {
             idle: Vec::new(),
             last_activity: jw_sys::now_ns(),
             data: crate::data::Data::default(),
+            x11,
             ipc,
             ipc_fds: Vec::new(),
             ipc_events: Vec::new(),
@@ -366,6 +379,7 @@ impl Server {
                     info!("--exit-after süresi doldu, çıkılıyor");
                     self.running = false;
                 }
+                Tm::X11 => self.x11_listen(),
                 Tm::Ping => self.ping_timeout(),
             }
         }
@@ -412,6 +426,8 @@ impl Server {
                     }
                 }
                 tok::IPC => self.ipc_ready(low as RawFd),
+                tok::X11 => self.x11_connect(),
+                tok::SATELLITE => self.x11_exited(),
                 _ => {}
             }
         }
@@ -561,6 +577,9 @@ impl Server {
         if (old.general.layout, &old.scroll) != (self.cfg.general.layout, &self.cfg.scroll) {
             self.rebuild_layouts();
         }
+        if old.xwayland.enabled != self.cfg.xwayland.enabled {
+            info!("xwayland.enabled sonraki oturumda geçerli olur");
+        }
         if old.binds != self.cfg.binds {
             self.log_binds();
         }
@@ -585,15 +604,20 @@ impl Server {
         if !self.ipc_signature.is_empty() {
             v.push(("HYPRLAND_INSTANCE_SIGNATURE".into(), self.ipc_signature.clone()));
         }
+        if let Some(d) = self.x11.display() {
+            v.push(("DISPLAY".into(), d));
+        }
         v.extend(self.cfg.env.iter().cloned());
         v
     }
 
     pub fn exec(&self, cmd: &str) -> Result<(), String> {
         info!("çalıştırılıyor: {cmd}");
-        // XWayland yok; üst oturumun DISPLAY'i sızarsa program yanlış masaüstünde açılır.
-        let cmd = format!("unset DISPLAY; {cmd}");
-        jw_sys::spawn_shell(&cmd, &self.child_env()).map_err(|e| {
+        let env = self.child_env();
+        // Kendi DISPLAY'imiz yoksa üst oturumunki sızmasın: program yanlış masaüstünde açılırdı.
+        let ours = env.iter().any(|(k, _)| k == "DISPLAY");
+        let cmd = if ours { cmd.to_string() } else { format!("unset DISPLAY; {cmd}") };
+        jw_sys::spawn_shell(&cmd, &env).map_err(|e| {
             warn!("başlatılamadı: {e}");
             e.to_string()
         })

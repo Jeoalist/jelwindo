@@ -171,6 +171,32 @@ fn workspaces() {
     s.wait("a 2. alana taşınsın", || s.info("a").is_some_and(|i| i.get("workspace").get("id").int() == 2));
 }
 
+/// Tuş takımı bağı Num Lock kapalıyken çalışır; açıkken rakam pencereye gider.
+#[test]
+fn keypad_binds_follow_num_lock() {
+    const NUM_LOCK: u32 = 69;
+    const KP2: u32 = 80;
+    let binds = "[[bind]]\nkey = \"KP_Down\"\naction = \"workspace\"\narg = \"2\"\n\
+                 [[bind]]\nkey = \"KP_End\"\naction = \"workspace\"\narg = \"1\"\n";
+    let s = Srv::with(&config("", binds), &[]);
+    let c = s.client();
+    let kb = c.keyboard();
+    s.window(&c, "a", 0xff0000);
+    let ws = || s.json("activeworkspace").get("id").int();
+    s.chord(&[KP2]);
+    s.wait("2. alan", || ws() == 2);
+    s.chord(&[79]);
+    s.wait("1. alan", || ws() == 1 && s.active() == "a");
+    assert!(!c.keys(kb).iter().any(|k| k.0 == KP2 || k.0 == 79), "bağ istemciye sızmamalı");
+    s.chord(&[NUM_LOCK]);
+    s.chord(&[KP2]);
+    s.wait("rakam pencereye gitsin", || c.keys(kb).iter().filter(|k| k.0 == KP2).count() == 2);
+    assert_eq!(ws(), 1);
+    s.chord(&[NUM_LOCK]);
+    s.chord(&[KP2]);
+    s.wait("yine 2. alan", || ws() == 2);
+}
+
 #[test]
 fn layer_bar_reserves_space() {
     let s = Srv::start();

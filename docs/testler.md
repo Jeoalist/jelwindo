@@ -15,7 +15,7 @@ testleri `test-env.sh` içinde koşut çalıştırır (toplam en çok 6 iş). Ya
 altındadır. Hepsi geçerse çıkış kodu 0, yoksa 1. Derlenmiş hâlde 20 sn'den kısa sürer. `rustfmt` ve `clippy` ölçüt değildir: kod elle,
 geniş satırlarla biçimlenir.
 
-`grim`, `wl-clipboard`, `python3` ve Pillow gerekir; `weston` ya da GPU yoksa ilgili testler atlanır.
+`grim`, `wl-clipboard`, `python3` ve Pillow gerekir; `weston`, GPU ya da `xwayland-satellite` yoksa ilgili testler atlanır; X11 ve GPU için son satırda "ATLANDI" yazar.
 
 Tek tek (`cargo` komutları `scripts/test-env.sh --` ile de çalışır):
 
@@ -41,6 +41,7 @@ Bir test düşerse sunucu günlüğünün son 40 satırı basılır.
 | `tests/arac_denetimi.rs` | Test istemcisinin weston'a karşı denetimi (weston yoksa atlanır) ve JSON okuyucu |
 | `tests/pencereler.rs` | 23 uçtan uca test |
 | `tests/serit.rs` | 17 test: kaydırmalı düzen (kısmen görünen sütunun pikselleri, iki ekran, fare, ölçek 1.5, canlı geçiş) ve rakam dizisi; öteki ekrana sessiz taşıma; tohumlu 5 x 400 rastgele işlem (delik, çakışma, görünmeyen odak, çizim sırası) |
+| `tests/x11.rs` | 4 test: gerçek `xwayland-satellite` ile pencere, tuş, menü, kural, temizlik; çökünce yeniden başlama; sahte satellite ile çökme döngüsü ve devredilen fd'ler; program yokken `DISPLAY`. Yalnızca `test-env.sh` içinde; başka ikili için `JW_TEST_SATELLITE=YOL` |
 | `tests/kotu_istemciler.rs` | 10 kötü istemci testi; her birinin sonunda yeni bir istemci pencere açıp kapatabilmelidir |
 | `crates/jeshot/tests/uctan_uca.rs` | 12 test: gerçek `jeshot`; `grim`, PIL ve `wl-paste` ile karşılaştırma |
 | `scripts/dene-uygulamalar.sh` | Gerçek uygulamalar `test-env.sh` içinde, 1920x1200, ölçek 1.5; HOME da geçicidir |
@@ -55,7 +56,7 @@ istemci, her aşamada kopma, yanıtsız istemci, 20.000 yüzey + 100 pencere, ke
 
 ## Sonuçlar (24 Aralık 2026)
 
-- `scripts/test.sh`: 416 test geçti (birim 203, sunucu 84 CPU + 84 GPU, jeshot 33 CPU + 12 GPU), 2 yok sayıldı; derlenmiş hâlde 13-20 sn.
+- `scripts/test.sh`: 432 test geçti (birim 205, sunucu 91 CPU + 91 GPU, jeshot 33 CPU + 12 GPU), 2 yok sayıldı; derlenmiş hâlde 13-20 sn.
 - Rastgele işlemler ayrıca 80 tohumla (32.000 işlem) denendi: hata yok.
 - `dene-uygulamalar.sh -r gpu` (23 Aralık): ghostty, nemo, jestart, ags-rs, hyprpaper, zen açıldı; grim çalıştı; wl-copy/wl-paste 400 KB'yi birebir aktardı.
 

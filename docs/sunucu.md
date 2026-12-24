@@ -20,6 +20,7 @@ görüntüsü `sunucu-ipc-ekran.md`, testler `testler.md`.
 | `seat.rs`, `input.rs` | odak, imleç kısıtları, boşta kalma; tuşlar, kısayollar, fare, kaydırma |
 | `scene.rs`, `render.rs`, `cursor.rs` | çizim listesi, GPU/CPU çizimi ve kare zamanlaması, imleç |
 | `data.rs`, `screencopy.rs`, `ipcglue.rs` | pano/DnD, ekran görüntüsü, `jw_ipc::Host` |
+| `xwayland.rs` | X11 ekran numarası, kilit ve soketler; `xwayland-satellite`'i başlatma ve izleme |
 | `log.rs` | stderr + `$XDG_STATE_HOME/jelwindo/jelwindo.log` (önceki: `.log.old`) |
 
 ## Nasıl çalışır
@@ -62,7 +63,37 @@ görüntüsü `sunucu-ipc-ekran.md`, testler `testler.md`.
 | imleç kısıtları, göreli imleç, imleç hareketleri | 1, 1, 3 | otomatik testi yok |
 | `zwlr_foreign_toplevel_manager_v1`, `zwp_keyboard_shortcuts_inhibit_manager_v1`, `wl_fixes` | 3, 1, 1 | otomatik testi yok |
 
-Yok: `xdg_toplevel_icon`, XWayland, ekran paylaşımı.
+Yok: `xdg_toplevel_icon`, ekran paylaşımı. X11 ayrı programladır: aşağıda.
+
+## X11 programları
+
+X sunucusu jelwindo'da değildir. `xwayland-satellite` (ayrı program) Xwayland'i çalıştırır ve X11 pencerelerini olağan Wayland pencereleri
+olarak açar; döşeme, kurallar ve pano ek kod olmadan çalışır.
+
+1. Açılışta program aranır, `--test-listenfd-support` ile sorulur, ilk boş numara (`:0`, `:1`...) ayrılır. Önce soyut soket bağlanır:
+   çekirdek onu tek sahibe verdiğinden çalışan bir sunucunun kilidine hiç dokunulmaz. Sonra `/tmp/.X{N}-lock` (sahibi ölmüşse devralınır) ve
+   `/tmp/.X11-unix/X{N}`. O dizin başkasınınsa ya da yapışkan biti yoksa X11 kapalı kalır.
+2. `DISPLAY` çocuklara ve systemd/D-Bus ortamına verilir (`jelwindo-session` onu `hypr/IMZA/x11-display`'den okur).
+3. İlk X11 bağlantısında satellite iki soketi devralarak başlar; bağlantıyı jelwindo kabul etmez. Son X11 programı kapansa da çalışır kalır.
+4. Çıkarsa bekleyen bağlantılar kapatılır ve yeniden dinlenir. 10 sn'den kısa yaşadıysa ara 1 sn'den 10 sn'ye doğru uzar.
+5. Çıkışta kilit ve soket silinir, satellite SIGTERM alır. jelwindo öldürülürse (`kill -9`) kalan kilit bir sonraki açılışta devralınır.
+
+satellite'in kendi iletileri günlük dosyamızda değil, `journalctl _COMM=xwayland-satell` çıktısındadır. jelwindo kapanırken yazdığı "Failed flushing"
+paniği olağandır: bağlantısı kopmuştur.
+
+**Kesirli ölçek:** X11 penceresi fiziksel pikselde çizer, bulanık olmaz. satellite boyları aşağı keser; 1.5 ölçekte tek sayılı boyda pencere
+1 piksel eksik çizilip gerilirdi. Bu yüzden döşenen X11 penceresine yalnızca tam piksele denk gelen boy verilir (`fit_x11`), menü ise kendi
+boyunda çizilir. Yazı boyu `Xft.dpi` ile bildirilir: ilk pencere açılana dek 192 (tam sayılı ölçek 2), sonra 144 (1.5).
+
+**Maliyet** (ölçüm, 1920x1200 headless): ilk X11 programına kadar yalnızca iki soket; sonra satellite 7 MB + Xwayland 103 MB RSS (PSS 4 + 46). Tek X11
+penceresi boştayken 5 sn'de 0 CPU tick, 0 uyanma.
+
+**Bilinen eksikler (satellite'ten):**
+
+- Kesirli ölçekte bazı GTK3 menüleri 1-2 piksel küçük açılır; GTK bunu yer darlığı sayıp menüyü kaydırma oklarıyla gösterir, son öğe için
+  kaydırmak gerekir. Ölçek 1'de olmaz.
+- Yüzen X11 penceresinin kendi seçtiği boy mantıksala bölünmüyorsa görüntü 1 piksel gerilir.
+- X11 penceresi kendi konumunu (0, 0) sanır; menüler pencereye göre doğru açılır ama ekran konumuna göre pencere taşıyan programlar çalışmaz.
 
 ## Tasarım kararları
 

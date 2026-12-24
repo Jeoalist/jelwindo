@@ -18,7 +18,7 @@ pub use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
 pub use event::{Epoll, Event, Inotify, SignalFd, Timer, signal};
 pub use gpu::{Dmabuf, DmabufPlane, Lib, dlopen};
 pub use mem::{Mmap, ShmMap, install_sigbus_handler, memfd};
-pub use process::{raise_nofile_limit, setsid, spawn_shell};
+pub use process::{Process, process_alive, raise_nofile_limit, setsid, spawn_shell};
 pub use socket::{MAX_FDS_PER_MSG, peer_cred, recv_fds, send_fds};
 
 use std::io;

@@ -7,6 +7,7 @@ hyprshot ve duvar kağıdı betiği bununla konuşur. Durumu ve eylemleri sunucu
 
 ```rust
 let mut ipc = Ipc::new(&runtime_dir, &make_signature())?;
+ipc.set_x11_display(":0")?;                // X11 varsa, ötekinden ÖNCE: `x11-display` dosyasını jelwindo-session okur
 ipc.set_wayland_display("wayland-1")?;     // Wayland soketi açılınca ŞART: hyprland.lock'un 2. satırı
 ipc.set_test_enabled(test_ipc);            // --test-ipc
 for (fd, write) in ipc.fds() { epoll.add(fd, TOKEN, true, write)?; }   // tek fd, hiç değişmez
@@ -41,7 +42,7 @@ Metin ve JSON (`-j`, `j/`), `[[BATCH]]` desteklenir.
 | `test ...` | jelwindo'ya özgü; `--test-ipc` yoksa `unknown request` |
 | diğerleri (`animations`, `decorations`, `setprop`, `output`, `plugin`, `rollinglog`, `systeminfo`...) | `unknown request` |
 
-`getoption` sabitleri: animations, blur, shadow, tearing, xwayland = `false`; `misc:vfr` = `true`; `decoration:rounding` = 0.
+`getoption` sabitleri: animations, blur, shadow, tearing = `false`; `xwayland:enabled` = X11 ekranı ayrıldıysa `true`; `misc:vfr` = `true`; `decoration:rounding` = 0.
 
 `test`: `key KOD 1|0`, `motion DX DY`, `motionabs X Y`, `button KOD 1|0`, `scroll DX DY`, `swipe begin N`,
 `swipe update DX DY`, `swipe end [cancel]`.

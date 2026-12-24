@@ -175,6 +175,13 @@ pub fn fit(n: i32, scale: f64) -> i32 {
     w.max(1)
 }
 
+/// `fit`, ama X11 pencereleri için: xwayland-satellite pikseli yuvarlamaz, aşağı keser. Yarım piksele düşen boyda
+/// (1.5 ölçekte tek sayılar) pencere 1 piksel eksik çizer ve gerilip bulanıklaşırdı; öyle boylar atlanır.
+pub fn fit_x11(n: i32, scale: f64) -> i32 {
+    let w = fit(n, scale);
+    (1..=w).rev().take(4).find(|w| (*w as f64 * scale) as i32 == px(*w, scale)).unwrap_or(w)
+}
+
 /// Mantıksal dikdörtgenin kenarları ayrı ayrı yuvarlanır: komşular aynı pikselde buluşur.
 pub fn px_rect(r: Rect, scale: f64) -> Rect {
     let (x0, y0) = (px(r.x, scale), px(r.y, scale));
@@ -192,6 +199,7 @@ impl Server {
             0
         };
         let local = |r: Rect| px_rect(r.translate(-o.x, -o.y), o.scale);
+        let fit = if self.is_x11(w.client) { fit_x11 } else { fit };
         if w.fs == 1 {
             let r = local(o.usable);
             let size = (fit(r.w, o.scale), fit(r.h, o.scale));
@@ -1221,6 +1229,19 @@ mod tests {
             }
         }
         assert_eq!((fit(1920, 1.5), px(1280, 1.5)), (1280, 1920));
+    }
+
+    #[test]
+    fn x11_sizes_survive_truncation() {
+        for s in [1.0, 1.25, 1.5, 1.75, 2.0, 160.0 / 120.0] {
+            for n in 10..3000 {
+                let w = fit_x11(n, s);
+                let drawn = (w as f64 * s) as i32;
+                assert_eq!((drawn, (drawn as f64 / s).ceil() as i32), (px(w, s), w), "{n} @ {s}");
+                assert!(fit(n, s) - w <= 2, "{n} @ {s}");
+            }
+        }
+        assert_eq!((fit_x11(1166, 1.5), fit_x11(1200, 1.5), fit_x11(1, 1.5)), (776, 800, 1));
     }
 
     #[test]

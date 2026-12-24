@@ -18,6 +18,9 @@ cargo build --release
 
 Program `target/release/jelwindo` olur.
 
+**İsteğe bağlı:** X11 programları (Steam vb.) için `sudo pacman -S xwayland-satellite` (Xwayland'i de getirir). Sürüm `-listenfd`
+desteklemelidir (0.8.3 ile denendi). Kurduktan sonra oturumu yeniden açın; ayar gerekmez.
+
 ## 2. Pencere içinde deneme
 
 Hyprland açıkken bir uçbirimden çalıştırın; jelwindo bir pencere olarak açılır:

@@ -10,7 +10,9 @@ libinput yok; tek dış parça, çalışma anında yüklenen ekran kartı sürü
 - Gerçek donanımda tek bir dizüstünde (Intel + NVIDIA) denendi; SDDM'den oturum olarak açılıyor. Ayrıntı
   [docs/sunucu.md](docs/sunucu.md)'de.
 - Tek ekran kartı kullanılır: diğer karta (ör. NVIDIA) bağlı monitörler yanmaz.
-- XWayland ve ekran paylaşımı portalı yok.
+- Ekran paylaşımı portalı yok.
+- X11 programları (Steam vb.) için ayrı bir program gerekir: [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite).
+  Kuruluysa ilk X11 programıyla kendiliğinden başlar.
 
 İlk denemeden önce [docs/kurulum.md](docs/kurulum.md)'yi okuyun. TTY'deki ilk komut:
 

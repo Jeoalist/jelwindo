@@ -47,6 +47,8 @@ pub fn set_nonblocking(fd: RawFd) -> io::Result<()>;  pub fn pipe() -> io::Resul
 pub fn dev_numbers(path: &Path) -> io::Result<(u32, u32)>;  pub fn dev_id(path: &Path) -> io::Result<u64>;
 pub fn spawn_shell(cmd: &str, env: &[(String, String)]) -> io::Result<()>; // sh -c, setsid, çift fork: zombi yok,
                                                        // sinyal maskesi çocukta sıfırlanır, stdin=/dev/null
+pub struct Process;   // izlenen çocuk: spawn(path, args, env, keep_fds), pid(), try_wait(), signal(); fd'si bitince okunur olur
+pub fn process_alive(pid: i32) -> bool;
 pub struct Dmabuf { pub w: i32, pub h: i32, pub fourcc: u32, pub modifier: u64, pub planes: Vec<DmabufPlane> } // en çok 4 düzlem
 pub struct DmabufPlane { pub fd: OwnedFd, pub offset: u32, pub stride: u32 }
 pub fn dlopen(name: &str) -> Option<Lib>;  // Lib::sym(&str) -> Option<*mut c_void>; kapatılmaz
@@ -279,7 +281,7 @@ Aynı tuşa birden çok `[[bind]]` verilirse hepsi çalışır. Türkçe klavye:
   çocuk süreçlere `HYPRLAND_INSTANCE_SIGNATURE` verir (activeworkspace, monitors, clients, dispatch, cursorpos, reload... ve olaylar).
 - **jestart**: GTK4 + layer-shell, klavye odağı, kesirli ölçek (viewporter).
 - **tema**: paleti `[colors]`'a yazar ve "Jelwindo" sayfası tüm ayarları düzenler.
-- XWayland: çekirdekte yok; ileride `xwayland-satellite` ile.
+- X11: çekirdekte yok. İsteğe bağlı `xwayland-satellite` ayrı süreç olarak, ilk X11 bağlantısında başlatılır (`xwayland.rs`).
 
 ## Güvenli test
 

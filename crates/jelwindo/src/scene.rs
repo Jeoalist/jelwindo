@@ -232,11 +232,21 @@ impl Server {
     }
 
     fn surf_dst(&self, p: &Place, s: &Surface, x: i32, y: i32, scale: f64) -> Rect {
+        let mut size = (px(s.size.0, scale), px(s.size.1, scale));
+        // X11 menüsünün piksel boyu mantıksala tam bölünmeyebilir; 1 piksel germek bütün yazıyı bulandırırdı.
+        if matches!(s.role, Role::Popup(_))
+            && self.is_x11(s.client)
+            && let Some(b) = s.buf.and_then(|b| self.bufs.get(&b))
+            && (b.w - size.0).abs() <= 1
+            && (b.h - size.1).abs() <= 1
+        {
+            size = (b.w, b.h);
+        }
         Rect::new(
             p.at.x + px(x.saturating_add(p.shift.0), scale),
             p.at.y + px(y.saturating_add(p.shift.1), scale),
-            px(s.size.0, scale),
-            px(s.size.1, scale),
+            size.0,
+            size.1,
         )
     }
 

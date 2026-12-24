@@ -125,6 +125,12 @@ impl Ipc {
         fs::write(self.dir.join("hyprland.lock"), format!("{}\n{name}\n", std::process::id()))
     }
 
+    /// X11 ekranının adını (`:0`) `x11-display` dosyasına yazar; `jelwindo-session` okur. `hyprland.lock` hazır olunca
+    /// beklenen her şey hazır sayıldığından `set_wayland_display`'den önce çağrılmalı.
+    pub fn set_x11_display(&self, name: &str) -> io::Result<()> {
+        fs::write(self.dir.join("x11-display"), format!("{name}\n"))
+    }
+
     /// `test ...` isteklerini açar (`--test-ipc`). Varsayılan kapalı.
     pub fn set_test_enabled(&mut self, on: bool) {
         self.test = on;
@@ -287,7 +293,7 @@ impl Ipc {
 impl Drop for Ipc {
     fn drop(&mut self) {
         // Yalnızca bilinen dosyalar silinir; dizinde başka bir şey varsa dizin kalır.
-        for f in [".socket.sock", ".socket2.sock", "hyprland.lock", ".hyprpaper.sock"] {
+        for f in [".socket.sock", ".socket2.sock", "hyprland.lock", "x11-display", ".hyprpaper.sock"] {
             let _ = fs::remove_file(self.dir.join(f));
         }
         let _ = fs::remove_dir(&self.dir);

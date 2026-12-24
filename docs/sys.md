@@ -21,6 +21,7 @@ Sözleşmedeki imzaların tamamı vardır. Ayrıntılar ve eklemeler:
 | `pipe()` | CLOEXEC ve engelleyici. |
 | `dev_id` / `dev_numbers` | `st_rdev`; aygıt düğümü değilse hata. |
 | `spawn_shell` | `env` mevcut ortama eklenir. `sh` başlatılamazsa hata döner, komutun çıkış kodu bilinmez. |
+| `Process` | Kabuksuz çocuk. `env` ortamın tamamıdır; 0-2 dışında yalnızca `keep` fd'leri geçer. fd'si (pidfd) epoll'a eklenir, `try_wait` toplar. `Drop` öldürmez. |
 | `Dmabuf`, `DmabufPlane` | `Dmabuf::try_clone()` fd'leri çoğaltır. 4 düzlem sınırını kuran taraf denetler. |
 | `dlopen` / `Lib::sym` | RTLD_NOW, RTLD_LOCAL. `Lib` `Copy`'dir ve hiç kapatılmaz. Yalnızca `jw-gpu` kullanmalı. |
 
@@ -53,6 +54,6 @@ Sözleşmedeki imzaların tamamı vardır. Ayrıntılar ve eklemeler:
 
 ## Nasıl test edildi
 
-`cargo test -p jw-sys`: 19 test geçti, uyarı yok. Gerçek `ftruncate` sonrası SIGBUS (okuma, yazma, büyütülmüş havuz,
+`cargo test -p jw-sys`: 23 test geçti, uyarı yok. Gerçek `ftruncate` sonrası SIGBUS (okuma, yazma, büyütülmüş havuz,
 200 eşzamanlı havuz), yabancı SIGBUS'un ayrı süreci hâlâ öldürdüğü, 253 fd'lik aktarım, `spawn_shell`'in sinyal
 maskesi/stdin/ebeveyni ve `dlopen` (libm) kapsanır.

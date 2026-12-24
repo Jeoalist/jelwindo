@@ -63,6 +63,16 @@ pub(crate) fn read(doc: Table, home: &str) -> (Config, Vec<Warning>) {
         s.int("size", 8, 256, &mut c.cursor.size, &mut w);
         s.finish(&mut w);
     }
+    if let Some(mut s) = root.table("xwayland", &mut w) {
+        let x = &mut c.xwayland;
+        s.bool("enabled", &mut x.enabled, &mut w);
+        s.parsed("path", &mut x.path, &mut w, |v| match v.trim() {
+            "" => Err("program adı ya da yolu beklenir".into()),
+            v if v.contains('\0') => Err("geçersiz yol".into()),
+            v => Ok(expand_home(v, home)),
+        });
+        s.finish(&mut w);
+    }
     for mut s in root.tables("output", &mut w) {
         let mut o = Output { name: "*".into(), mode: Mode::Preferred, scale: 0.0, position: Position::Auto };
         s.str("name", &mut o.name, &mut w);

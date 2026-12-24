@@ -79,6 +79,18 @@ Renkler `#rgb`, `#rrggbb` veya `#rrggbbaa` (sonda saydamlık) biçimindedir. Bu 
 | `theme` | `"default"` | Xcursor tema adı | |
 | `size` | `24` | 8..256 | Mantıksal piksel |
 
+### `[xwayland]`
+
+X11 programları (Steam, eski oyunlar) için. `xwayland-satellite` ve `Xwayland` kurulu değilse günlüğe tek satır yazılır, `DISPLAY`
+tanımlanmaz, başka hiçbir şey değişmez.
+
+| Anahtar | Varsayılan | Geçerli değerler | Açıklama |
+|---|---|---|---|
+| `enabled` | `true` | `true`, `false` | Değişikliği **sonraki oturumda** geçerli olur |
+| `path` | `"xwayland-satellite"` | `PATH`'te aranan ad ya da yol (`~` açılır) | Açılışta bakılır; sonradan değişirse satellite'in bir sonraki başlayışında kullanılır |
+
+X11 pencerelerinde `[[rule]]`'daki `app_id`, pencerenin WM_CLASS sınıfıdır (ör. `steam_app_3224770`).
+
 ### `[[output]]`
 
 Her ekran için bir blok yazılabilir. Önce adı tam uyan ilk blok, yoksa ilk `"*"` bloğu kullanılır.
@@ -116,6 +128,8 @@ Değiştiriciler: `SUPER`, `SHIFT`, `CTRL`, `ALT`. `WIN`, `LOGO`, `MOD4`, `CONTR
 Tuş şunlardan biridir:
 
 - XKB keysym adı: `Q`, `Left`, `Return`, `comma`, `idotless`, `XF86AudioMute`. Artı tuşu `plus`'tır.
+- Sayısal tuş takımı: Num Lock açıkken `KP_1`, kapalıyken `KP_End` gibi (1-9, 0 sırasıyla `KP_End`, `KP_Down`, `KP_Next`, `KP_Left`,
+  `KP_Begin`, `KP_Right`, `KP_Home`, `KP_Up`, `KP_Prior`, `KP_Insert`). Bağ yalnızca adı geçen durumda çalışır.
 - `code:N`: XKB tuş kodu, yani evdev kodu + 8. Hyprland'daki numaralarla aynıdır. Türkçe Q'da `code:31` ı, `code:48` i tuşudur.
 - `mouse:272` sol, `mouse:273` sağ, `mouse:274` orta düğme.
 - `wheel_up`, `wheel_down`: tekerleğin fiziksel yönü (yukarı = ileri). Hyprland'daki `mouse_down`, `wheel_up`'a karşılık gelir.
@@ -190,7 +204,7 @@ dedupe_binds(uyan_bağlar) -> Vec<&Bind>;     Color::premultiplied();  toml::par
 
 - `Config::default()` boş dosyanın karşılığıdır: kısayol ve ekran bloğu yoktur. `builtin()` ise örnek dosyadır.
 - Ayrıştırıcı TOML 1.0'ı tarih/saat dışında karşılar; iç içelik 64 düzeyle sınırlıdır.
-- Hyprland'dan taşınamayanlar: kenarlık renk geçişi, `hyprland-run` konumu, maximize bastırma, XWayland, `epic-mouse-v1` aygıt ayarı.
+- Hyprland'dan taşınamayanlar: kenarlık renk geçişi, `hyprland-run` konumu, maximize bastırma, XWayland sürükleme kuralı, `epic-mouse-v1` aygıt ayarı.
 
 ### Sözleşmeden sapmalar
 

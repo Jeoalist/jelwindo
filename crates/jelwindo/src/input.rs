@@ -26,14 +26,18 @@ fn vt_key(code: u32, sym: u32) -> Option<u32> {
     }
 }
 
-/// `trigger`, bu basışa uyuyor mu. Shift'siz keysym esas alınır ki `SUPER+SHIFT+1` yazılabilsin.
+/// XK_KP_Space..=XK_KP_9
+const KEYPAD: std::ops::RangeInclusive<u32> = 0xff80..=0xffb9;
+
+/// `trigger`, bu basışa uyuyor mu. Shift'siz keysym esas alınır ki `SUPER+SHIFT+1` yazılabilsin. Sayısal tuş takımında
+/// ise yalnızca üretilen keysym: `KP_End` Num Lock kapalıyken, `KP_1` açıkken çalışır.
 fn matches_key(b: &Bind, mods: u32, code: u32, base: u32, sym: u32) -> bool {
     b.trigger.mods.bits() == mods
         && match &b.trigger.key {
             TriggerKey::Code(n) => *n == code + 8,
             TriggerKey::Keysym(name) => keysym_from_name(name).is_some_and(|k| {
                 let k = to_lower(k);
-                k != 0 && (k == to_lower(base) || k == to_lower(sym))
+                k != 0 && ((!KEYPAD.contains(&base) && k == to_lower(base)) || k == to_lower(sym))
             }),
             _ => false,
         }

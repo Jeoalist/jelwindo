@@ -17,6 +17,8 @@
 #    CARGO_TARGET_DIR (cargo eskisi gibi çalışır).
 #  * Ayrı mount ad alanında /run/user/<uid>, /tmp/.X11-unix ve /run/dbus boş görünür. Yolu tahmin eden bir
 #    program bile canlı Wayland/Hyprland/systemd soketlerini bulamaz.
+#  * X11 ekran kilitleri (/tmp/.X*-lock) geçici dizine yazılır (JW_X11_LOCK_DIR); numara seçimi soyut soketlere de
+#    baktığından canlı oturumun ekranı seçilmez.
 #  * Özel oturum bus'ında servis dizini yoktur; systemd etkinleştirmesi hiçbir zaman yoktur.
 #  * Ayrı PID ad alanı: komut bitince ondan kalan her süreci çekirdek öldürür. Dışarıdaki süreçler
 #    görünmez; pkill/killall bile onlara ulaşamaz.
@@ -90,11 +92,12 @@ EOF
 vars=(
     XDG_RUNTIME_DIR="$root/run" XDG_CONFIG_HOME="$root/config" XDG_STATE_HOME="$root/state"
     XDG_CACHE_HOME="$root/cache" XDG_DATA_HOME="$root/data" TMPDIR="$root/tmp" JW_TEST_ENV="$root"
+    JW_X11_LOCK_DIR="$root/tmp"
 )
 while IFS= read -r v; do
     case $v in
         PATH | USER | LOGNAME | SHELL | TERM | COLORTERM | LANG | LANGUAGE | LC_* | TZ | \
-            RUST_* | CARGO_* | RUSTUP_* | JW_*) [[ $v == JW_TEST_ENV ]] || vars+=("$v=${!v}") ;;
+            RUST_* | CARGO_* | RUSTUP_* | JW_*) [[ $v == JW_TEST_ENV || $v == JW_X11_LOCK_DIR ]] || vars+=("$v=${!v}") ;;
     esac
 done < <(compgen -e)
 # Ev dizini değişse de cargo/rustup kendi dizinlerini bulmalı.

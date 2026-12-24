@@ -33,4 +33,4 @@ geri dönüş, touchpad ayarı, nm-applet ve Gemini paneli.
 - Her durumda çalışmalı: Ctrl+Alt+F1..F12, `--exit-after`; Ctrl+Alt+Backspace (kilitliyken hariç).
 
 ## Bilinen sınırlar
-Tek GPU (HDMI-A-1 ve DP-1 NVIDIA'da, görüntü vermez), XWayland yok, ekran paylaşımı yok, NVIDIA'da bir dmabuf testi başarısız.
+Tek GPU (HDMI-A-1 ve DP-1 NVIDIA'da, görüntü vermez), X11 yalnızca `xwayland-satellite` ile, ekran paylaşımı yok, NVIDIA'da bir dmabuf testi başarısız.

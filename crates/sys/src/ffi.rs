@@ -5,6 +5,7 @@ use std::ffi::{c_char, c_void};
 pub const O_NONBLOCK: i32 = 0o4000;
 pub const O_CLOEXEC: i32 = 0o2000000;
 pub const O_RDWR: i32 = 2;
+pub const F_SETFD: i32 = 2;
 pub const F_GETFL: i32 = 3;
 pub const F_SETFL: i32 = 4;
 pub const F_ADD_SEALS: i32 = 1033;
@@ -211,6 +212,8 @@ unsafe extern "C" {
 
     pub fn fork() -> i32;
     pub fn setsid() -> i32;
+    pub fn kill(pid: i32, sig: i32) -> i32;
+    pub fn pidfd_open(pid: i32, flags: u32) -> i32;
     pub fn localtime_r(t: *const i64, tm: *mut Tm) -> *mut Tm;
     pub fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
     pub fn execve(path: *const c_char, argv: *const *const c_char, envp: *const *const c_char) -> i32;

@@ -20,5 +20,6 @@ pub mod seat;
 pub mod state;
 pub mod wm;
 pub mod xdg;
+pub mod xwayland;
 
 pub use state::{Options, RendererPref, Server};

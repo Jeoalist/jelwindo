@@ -133,6 +133,10 @@ for ((i = 1; i <= times; i++)); do
     done
 done
 
+# Testlerin kendi atladıkları (eksik program).
+while IFS= read -r l; do
+    skipped+=" $l."
+done < <(cat "$log"/*.[0-9]* | grep -ao 'ATLANDI: .*' | sort -u)
 echo "$passed geçti, $failed düştü, $ignored yok sayıldı; $((SECONDS - start)) sn (derleme $built sn).$skipped"
 if ((${#bad[@]})); then
     printf 'DÜŞENLER: %s\n' "$(IFS=,; echo "${bad[*]}")"

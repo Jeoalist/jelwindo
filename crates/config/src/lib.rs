@@ -115,6 +115,13 @@ pub struct Cursor {
     pub size: u32,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Xwayland {
+    pub enabled: bool,
+    /// `xwayland-satellite`: PATH'te aranan ad ya da yol (`~` açılmış).
+    pub path: String,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Preferred,
@@ -178,6 +185,7 @@ pub struct Config {
     pub colors: Colors,
     pub input: Input,
     pub cursor: Cursor,
+    pub xwayland: Xwayland,
     pub outputs: Vec<Output>,
     /// Dosyadaki sırayla; değerlerde `~` ve `$HOME` açılmış durumda.
     pub env: Vec<(String, String)>,
@@ -222,6 +230,7 @@ impl Default for Config {
                 },
             },
             cursor: Cursor { theme: "default".into(), size: 24 },
+            xwayland: Xwayland { enabled: true, path: "xwayland-satellite".into() },
             outputs: Vec::new(),
             env: Vec::new(),
             startup: Vec::new(),

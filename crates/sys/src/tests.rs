@@ -345,6 +345,38 @@ fn spawn() {
     assert!(spawn_shell("true", &[("A=B".into(), "".into())]).is_err());
 }
 
+/// İzlenen çocuk: yalnızca verilen fd geçer, ortam tam olarak verilendir, bitişi epoll'dan görülür.
+#[test]
+fn watched_process() {
+    let _g = FORK.lock().unwrap_or_else(|e| e.into_inner());
+    let (rd, wr) = pipe().unwrap();
+    let (secret, _w) = pipe().unwrap();
+    let env = [("JW_Y".into(), "z".into())].into();
+    let cmd = format!("echo \"$JW_Y$HOME\" >&{0}; [ -e /proc/self/fd/{1} ] && echo sızdı >&{0}; exit 3", wr.as_raw_fd(), secret.as_raw_fd());
+    let p = Process::spawn("/bin/sh".as_ref(), &["-c", &cmd], env, &[wr.as_raw_fd()]).unwrap();
+    assert!(process_alive(p.pid()));
+    drop(wr);
+    let mut out = String::new();
+    std::io::Read::read_to_string(&mut fs::File::from(rd), &mut out).unwrap();
+    assert_eq!(out, "z\n");
+    let ep = Epoll::new().unwrap();
+    ep.add(p.as_raw_fd(), 7, true, false).unwrap();
+    let mut evs = Vec::new();
+    ep.wait(&mut evs, 5000).unwrap();
+    assert_eq!((evs.len(), p.try_wait().unwrap().code()), (1, Some(3)));
+    assert!(!process_alive(p.pid()));
+    ep.remove(p.as_raw_fd()).unwrap();
+
+    let p = Process::spawn("/bin/sleep".as_ref(), &["60"], Default::default(), &[]).unwrap();
+    assert!(p.try_wait().is_none());
+    p.signal(signal::SIGTERM);
+    ep.add(p.as_raw_fd(), 8, true, false).unwrap();
+    ep.wait(&mut evs, 5000).unwrap();
+    assert_eq!(std::os::unix::process::ExitStatusExt::signal(&p.try_wait().unwrap()), Some(signal::SIGTERM));
+    assert!(Process::spawn("/yok/program".as_ref(), &[], Default::default(), &[]).is_err());
+    assert!(process_alive(1), "başkasının süreci de yaşıyor sayılır");
+}
+
 #[test]
 fn nofile_limit_is_restored_in_children() {
     let _g = FORK.lock().unwrap_or_else(|e| e.into_inner());
