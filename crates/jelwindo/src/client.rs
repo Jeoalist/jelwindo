@@ -665,9 +665,9 @@ impl Server {
         info!("istemci {c} (pid {}) protokol hatası: nesne {obj}, kod {code}: {msg}", cl.pid);
     }
 
-    /// Tamponları boşaltır, ölüleri toplar. Her döngü sonunda çağrılır.
-    pub fn flush_clients(&mut self) {
-        let mut again = true;
+    /// Tamponları boşaltır, ölüleri toplar; ölen olduysa `true`. Her döngü sonunda çağrılır.
+    pub fn flush_clients(&mut self) -> bool {
+        let (mut again, mut dropped) = (true, false);
         while again {
             again = false;
             let mut dead = Vec::new();
@@ -692,9 +692,10 @@ impl Server {
             }
             for c in dead {
                 self.drop_client(c);
-                again = true;
+                (again, dropped) = (true, true);
             }
         }
+        dropped
     }
 
     pub fn drop_client(&mut self, c: Cid) {

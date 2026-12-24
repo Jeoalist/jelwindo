@@ -545,3 +545,21 @@ fn hidden_idle_inhibitor_stops_blocking_at_once() {
     let took = t.elapsed().as_millis();
     assert!((1400..2300).contains(&took), "{took} ms");
 }
+
+/// Odakta olmayan pencerenin istemcisi ölünce kalanlar, sunucuya başka hiçbir olay gelmeden yerleşmeli.
+#[test]
+fn survivors_are_laid_out_as_soon_as_a_client_dies() {
+    let s = Srv::start();
+    let (a, b) = (s.client(), s.client());
+    let w = s.window(&a, "kalan", 0x0000ff);
+    s.window(&b, "olen", 0x00ff00);
+    let r = s.rect("kalan").unwrap();
+    s.point(r.0 + 10, r.1 + 10);
+    s.wait("odak", || s.active() == "kalan");
+    s.sync(&a);
+    s.idle(300);
+    let n = a.count(a.role(w), "configure");
+    b.close();
+    // `wait` sorgu göndermeden yalnızca okur; IPC sunucuyu uyandırıp hatayı gizlerdi.
+    s.wait("kalan pencere büyüsün", || a.count(a.role(w), "configure") > n);
+}

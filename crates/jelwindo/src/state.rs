@@ -504,7 +504,10 @@ impl Server {
         self.render_dirty();
         self.run_copies();
         self.pump_ipc();
-        self.flush_clients();
+        if self.flush_clients() {
+            // Kopanın penceresi, odağı ve panosu şimdi toplansın: sonraki olaya kadar ekranda kalırdı.
+            return self.settle();
+        }
         self.update_timer();
     }
 
