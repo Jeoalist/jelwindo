@@ -377,3 +377,24 @@ fn rejected_commit_does_not_leak_its_buffer() {
     s.wait("havuzlar bırakılsın", || maps() == 0);
     s.assert_healthy();
 }
+
+/// Uygulanmadan yok edilen eşzamanlı alt yüzeyin frame ve sunum nesneleri istemcide de sunucuda da kalıyordu.
+#[test]
+fn destroyed_subsurface_releases_its_cached_callbacks() {
+    let s = Srv::start();
+    let c = s.client();
+    let w = s.window(&c, "k", 0x808080);
+    let k = c.surface();
+    let o = subsurface(&c, k, w);
+    let (cb, fb) = (c.obj(&wl_callback::INTERFACE), c.obj(&wp_presentation_feedback::INTERFACE));
+    c.req(k, &wl_surface::INTERFACE, wl_surface::req::FRAME, &[Arg::NewId(cb)]);
+    let p = c.global(&wp_presentation::INTERFACE);
+    c.req(p, &wp_presentation::INTERFACE, wp_presentation::req::FEEDBACK, &[Arg::Object(k), Arg::NewId(fb)]);
+    c.commit(k);
+    c.req(o, &wl_subsurface::INTERFACE, wl_subsurface::req::DESTROY, &[]);
+    c.req(k, &wl_surface::INTERFACE, wl_surface::req::DESTROY, &[]);
+    s.sync(&c);
+    assert!(c.has(fb, "discarded"));
+    let freed = |id| c.with(|i| i.events.iter().any(|e| e.name == "delete_id" && e.u(0) == id));
+    assert!(freed(cb) && freed(fb), "istemci kimlikleri yeniden kullanamaz");
+}

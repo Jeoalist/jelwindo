@@ -511,17 +511,19 @@ impl Server {
                 k.sub = None;
             }
         }
-        for b in [s.buf, s.cache.as_ref().and_then(|p| p.buffer.flatten())].into_iter().flatten() {
+        let c = s.client;
+        let (mut cbs, mut fb) = (std::mem::take(&mut s.frames), std::mem::take(&mut s.feedbacks));
+        let cache = s.cache.take().unwrap_or_default();
+        for b in [s.buf, cache.buffer.flatten()].into_iter().flatten() {
             self.unlock_buf(b);
         }
-        let c = s.client;
-        let mut cbs = std::mem::take(&mut s.frames);
-        cbs.append(&mut s.pend.frames);
+        for p in [cache, s.pend] {
+            cbs.extend(p.frames);
+            fb.extend(p.feedbacks);
+        }
         for f in cbs {
             self.del_obj(c, f);
         }
-        let mut fb = std::mem::take(&mut s.feedbacks);
-        fb.append(&mut s.pend.feedbacks);
         self.discard_feedbacks(c, fb);
         self.schedule_all();
     }
