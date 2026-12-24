@@ -485,6 +485,7 @@ impl Server {
     /// bayrak kaldırır; böylece bir döngüde gelen yüz istek tek yerleşim ve tek karede toplanır.
     pub fn settle(&mut self) {
         self.check_digits();
+        self.announce_selections();
         for _ in 0..8 {
             if self.dirty_layout {
                 self.dirty_layout = false;

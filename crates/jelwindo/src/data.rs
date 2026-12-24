@@ -11,6 +11,9 @@ use proto::wl_data_device_manager::dnd_action;
 use std::collections::HashMap;
 
 const MAX_MIMES: usize = 512;
+/// Bir kaynağın türlerinin toplam uzunluğu. Tür listesi kaynağı seçmemiş istemcilere de gönderilir; büyük liste
+/// onların bağlantısını "okumuyor" diye düşürürdü. Gerçek programlarınki birkaç KB'yi geçmez.
+const MAX_MIME_BYTES: usize = 32 << 10;
 /// Okumayan kaynağa bundan fazla bayt biriktirilmez. `send` en az 16 bayt olduğundan bağlantının 256 fd
 /// sınırına ulaşılmaz: ulaşılsaydı istek yağdıran bir istemci başkasının bağlantısını düşürebilirdi.
 const MAX_SOURCE_BACKLOG: usize = 4 << 10;
@@ -175,6 +178,8 @@ pub struct Data {
     focus: Option<Cid>,
     /// ext/wlr veri denetimi aygıtları.
     control: Vec<(Cid, u32)>,
+    /// Değişmiş, henüz duyurulmamış seçimler.
+    stale: Vec<Sel>,
 }
 
 impl Data {
@@ -288,7 +293,8 @@ impl Server {
                 return self.perr(c, id, e, "kullanılmış kaynağa tür eklenemez");
             }
             let m = a.str().unwrap_or_default();
-            if s.mimes.len() < MAX_MIMES && !s.mimes.contains(&m) {
+            let room = MAX_MIME_BYTES - s.mimes.iter().map(String::len).sum::<usize>();
+            if s.mimes.len() < MAX_MIMES && m.len() <= room && !s.mimes.contains(&m) {
                 s.mimes.push(m);
             }
         } else if s.kind == Kind::Wl && op == proto::wl_data_source::req::SET_ACTIONS {
@@ -467,7 +473,17 @@ impl Server {
         if let Some(old) = cur {
             self.cancel_source(old);
         }
-        self.broadcast_selection(sel);
+        self.data.stale.push(sel);
+    }
+
+    /// Değişen seçimleri duyurur. Döngüde bir kez: peş peşe seçim yapan istemci başkalarını olaya boğamasın.
+    pub fn announce_selections(&mut self) {
+        let stale = std::mem::take(&mut self.data.stale);
+        for sel in [Sel::Clipboard, Sel::Primary] {
+            if stale.contains(&sel) {
+                self.broadcast_selection(sel);
+            }
+        }
     }
 
     fn broadcast_selection(&mut self, sel: Sel) {
@@ -526,7 +542,7 @@ impl Server {
         for sel in [Sel::Clipboard, Sel::Primary] {
             if *self.data.sel(sel) == Some(sid) {
                 *self.data.sel(sel) = None;
-                self.broadcast_selection(sel);
+                self.data.stale.push(sel);
             }
         }
     }

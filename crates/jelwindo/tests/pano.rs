@@ -208,3 +208,39 @@ fn protocol_abuse_only_hurts_the_abuser() {
     d.s.wait("a kapatılır", || d.a.is_closed());
     d.s.assert_healthy();
 }
+
+/// Seçim odaktaki istemciye sorulmadan duyurulur: dev tür listesi ya da seçim yağmuru onu düşürmemeli.
+#[test]
+fn huge_or_rapid_selections_do_not_disconnect_the_focused_client() {
+    use jw_wire::proto::{zwlr_data_control_device_v1 as cd, zwlr_data_control_manager_v1 as cm, zwlr_data_control_source_v1 as cs};
+    let s = Srv::start();
+    let b = s.client();
+    let db = device(&b);
+    s.window(&b, "b", 0x0000ff);
+    let a = s.client();
+    let (m, seat) = (a.global(&cm::INTERFACE), a.global(&wl_seat::INTERFACE));
+    let new_source = |mimes: usize, len: usize| {
+        let o = a.obj(&cs::INTERFACE);
+        a.req(m, &cm::INTERFACE, cm::req::CREATE_DATA_SOURCE, &[Arg::NewId(o)]);
+        for n in 0..mimes {
+            a.req(o, &cs::INTERFACE, cs::req::OFFER, &[text(&format!("{n}/{}", "x".repeat(len)))]);
+            s.pump();
+        }
+        o
+    };
+    let all: Vec<u32> = std::iter::once(new_source(400, 60_000)).chain((0..400).map(|_| new_source(8, 4000))).collect();
+    let last = new_source(1, 1);
+    s.sync(&a);
+    let d = a.obj(&cd::INTERFACE);
+    a.req(m, &cm::INTERFACE, cm::req::GET_DATA_DEVICE, &[Arg::NewId(d), Arg::Object(seat)]);
+    for o in all.iter().chain([&last]) {
+        a.req(d, &cd::INTERFACE, cd::req::SET_SELECTION, &[Arg::Object(*o)]);
+    }
+    // Hemen yok edilir: saldırgan kendi tekliflerini almaz.
+    a.req(d, &cd::INTERFACE, cd::req::DESTROY, &[]);
+    s.sync(&a);
+    s.sync(&b);
+    assert!(!b.is_closed(), "odaktaki istemci koparıldı");
+    let off = b.last(db, "selection", |e| e.u(0)).unwrap();
+    s.wait("son seçimin türü", || b.last(off, "offer", |e| matches!(&e.args[0], Arg::Str(Some(m)) if m == "0/x")) == Some(true));
+}
