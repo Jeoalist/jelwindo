@@ -24,6 +24,8 @@ pub struct Kb {
     pub repeat: Option<(u32, Vec<jw_config::Action>)>,
     /// Klavye katmanı açılışta mı aldı (başlatıcı) yoksa tıklamayla mı (çubuk).
     pub layer_sticky: bool,
+    /// Süren `SUPER+alan+pencere` dizisi: alan ve basılı kalması gereken değiştiriciler.
+    pub digits: Option<(i32, u32)>,
 }
 
 impl Kb {
@@ -47,6 +49,7 @@ impl Kb {
             focus: None,
             repeat: None,
             layer_sticky: false,
+            digits: None,
         }
     }
 }
@@ -87,6 +90,8 @@ pub struct Ptr {
     pub anim_start: u64,
     /// En son altında durulan pencere: odak ancak bu değişince fareyi izler.
     pub hover: Option<Wid>,
+    /// Tıklanan pencere: düğmeler bırakılınca şerit onu bütünüyle gösterir. Basılıyken kaymak seçimi bozardı.
+    pub clicked: Option<Wid>,
     pub hw: bool,
     pub axis_on: (bool, bool),
     /// v120'yi bilmeyen istemciler ve tekerlek kısayolları için biriken tık.
@@ -121,6 +126,7 @@ impl Default for Ptr {
             image_dirty: true,
             anim_start: 0,
             hover: None,
+            clicked: None,
             hw: false,
             axis_on: (false, false),
             acc: (0, 0),

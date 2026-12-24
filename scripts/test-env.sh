@@ -6,12 +6,15 @@
 #   --set AD=DEĞER   ortama değişken ekle (yinelenebilir)
 #   --services       özel D-Bus'ta servis etkinleştirmeye izin ver (portal vb.; onlar da yalıtılmıştır)
 #   --system-bus     sistem D-Bus'ını görünür bırak (varsayılan: gizli, logind'e erişilemez)
+#   --real-home      gerçek HOME'u ver ve yazılabilir bırak (yalnızca gerçekten gerekiyorsa)
 #   --keep           geçici dizini silme, yolunu stderr'e yaz
 #
 # Nasıl yalıtır:
 #  * Ortam sıfırdan kurulur (izin listesi): WAYLAND_DISPLAY, DISPLAY, HYPRLAND_INSTANCE_SIGNATURE,
 #    DBUS_SESSION_BUS_ADDRESS, XDG_SESSION_ID... hiç aktarılmaz.
-#  * XDG_* dizinleri geçici ve özeldir. HOME aynıdır: XDG'yi yok sayan programlar gerçek ev dizinini görür.
+#  * XDG_* dizinleri ve HOME geçici ve özeldir. Gerçek ev dizini ayrıca salt okunurdur; yolu parola dosyasından
+#    öğrenen program da oraya yazamaz. Yazılabilen yerleri: bu depo, çalışma dizini, CARGO_HOME, RUSTUP_HOME ve
+#    CARGO_TARGET_DIR (cargo eskisi gibi çalışır).
 #  * Ayrı mount ad alanında /run/user/<uid>, /tmp/.X11-unix ve /run/dbus boş görünür. Yolu tahmin eden bir
 #    program bile canlı Wayland/Hyprland/systemd soketlerini bulamaz.
 #  * Özel oturum bus'ında servis dizini yoktur; systemd etkinleştirmesi hiçbir zaman yoktur.
@@ -21,7 +24,7 @@ set -euo pipefail
 
 usage() { sed -n '2,/^set -euo/{/^set -euo/!s/^# \{0,1\}//p}' "$0"; }
 
-keep=0 services=0 system_bus=0
+keep=0 services=0 system_bus=0 real_home=0
 extra=()
 while (($#)); do
     case $1 in
@@ -30,6 +33,7 @@ while (($#)); do
             extra+=("$2"); shift 2 ;;
         --services) services=1; shift ;;
         --system-bus) system_bus=1; shift ;;
+        --real-home) real_home=1; shift ;;
         --keep) keep=1; shift ;;
         -h | --help) usage; exit 0 ;;
         --) shift; break ;;
@@ -64,7 +68,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-mkdir -m 700 "$root"/{run,config,state,cache,data,tmp}
+mkdir -m 700 "$root"/{run,config,state,cache,data,tmp,home}
 
 servicedirs=
 ((services)) && servicedirs='<standard_session_servicedirs/>'
@@ -89,18 +93,46 @@ vars=(
 )
 while IFS= read -r v; do
     case $v in
-        PATH | HOME | USER | LOGNAME | SHELL | TERM | COLORTERM | LANG | LANGUAGE | LC_* | TZ | \
+        PATH | USER | LOGNAME | SHELL | TERM | COLORTERM | LANG | LANGUAGE | LC_* | TZ | \
             RUST_* | CARGO_* | RUSTUP_* | JW_*) [[ $v == JW_TEST_ENV ]] || vars+=("$v=${!v}") ;;
     esac
 done < <(compgen -e)
+# Ev dizini değişse de cargo/rustup kendi dizinlerini bulmalı.
+export CARGO_HOME=${CARGO_HOME:-$HOME/.cargo} RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}
+for v in CARGO_HOME RUSTUP_HOME; do
+    [[ ! -d ${!v} ]] || vars+=("$v=${!v}")
+done
+real=$(realpath -- "$HOME") rw=()
+if ((real_home)); then
+    vars+=(HOME="$HOME")
+    real=
+else
+    vars+=(HOME="$root/home")
+    for d in "$(dirname "$0")/.." "$PWD" "$CARGO_HOME" "$RUSTUP_HOME" "${CARGO_TARGET_DIR-}"; do
+        [[ -d $d ]] || continue
+        d=$(realpath -- "$d")
+        # Ev dizininin kendisi ya da üstü hiçbir zaman yazılabilir olmaz.
+        [[ $d != "$real"/* ]] || rw+=("$d")
+    done
+fi
 vars+=("${extra[@]}")
 
 hide=("/run/user/$(id -u)" /tmp/.X11-unix)
 ((system_bus)) || hide+=(/run/dbus)
 
-# İç kabuk: gizlenecek dizinlerin üstüne boş tmpfs bağlar, yetkileri bırakır, komutu başlatır.
+# İç kabuk: ev dizinini salt okunur yapar (yazılabilir alt dizinler önce kendi üstlerine bağlanır), gizlenecek
+# dizinlerin üstüne boş tmpfs bağlar, yetkileri bırakır, komutu başlatır.
 # shellcheck disable=SC2016
 inner='
+home=$1 n=$2; shift 2
+[ -z "$home" ] || mount --bind "$home" "$home" || exit 125
+while [ "$n" -gt 0 ]; do
+    mount --bind "$1" "$1" || exit 125
+    shift; n=$((n - 1))
+done
+[ -z "$home" ] || mount -o remount,bind,ro "$home" || exit 125
+# Bağlamalardan önce açılmış çalışma dizini eski, yazılabilir bağlamayı gösterir.
+cd "$PWD" || exit 125
 n=$1; shift
 while [ "$n" -gt 0 ]; do
     [ ! -d "$1" ] || mount -t tmpfs -o mode=700 jw-hidden "$1" || exit 125
@@ -110,7 +142,7 @@ exec setpriv --ambient-caps=-all --inh-caps=-all -- "$@"
 '
 env -i "${vars[@]}" \
     unshare --map-current-user --keep-caps --mount --pid --fork --kill-child=KILL --mount-proc \
-    /bin/sh -c "$inner" sh "${#hide[@]}" "${hide[@]}" \
+    /bin/sh -c "$inner" sh "$real" "${#rw[@]}" "${rw[@]}" "${#hide[@]}" "${hide[@]}" \
     dbus-run-session --config-file="$root/bus.conf" -- "$@" <&0 &
 child=$!
 rc=0

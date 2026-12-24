@@ -8,10 +8,15 @@
 gaps_in = 1                 # her pencerenin çevresindeki iç boşluk (iki pencere arası = 2 katı)
 gaps_out = 10               # ekran kenarı boşluğu
 border_size = 1
-layout = "dwindle"          # dwindle | master
+layout = "scroll"           # scroll (yatay kayan şerit) | dwindle | master
 workspaces = 10
 focus_follows_mouse = true
+workspace_then_window = true # SUPER+2 ardından, SUPER bırakılmadan 4: 2. alanın 4. penceresi
 background = "#1e2326"      # duvar kağıdı yokken
+
+[scroll]                    # yalnızca layout = "scroll" iken
+column_width = 0.6667       # yeni pencerenin genişliği, ekranın oranı (0.1 .. 1.0); tek pencere ekranı kaplar
+widths = [0.5, 0.6667, 1.0] # SUPER+W ile sırayla geçilen genişlikler
 
 [colors]                    # tema uygulaması burayı yazar: #rgb, #rrggbb veya #rrggbbaa
 active_border = "#a7c080"
@@ -99,6 +104,10 @@ action = "pseudo"
 [[bind]]
 key = "SUPER+J"
 action = "togglesplit"
+
+[[bind]]
+key = "SUPER+W"
+action = "cyclewidth"       # yalnızca scroll düzeninde
 
 [[bind]]
 key = "SUPER+T"

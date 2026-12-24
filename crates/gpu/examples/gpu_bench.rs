@@ -1,5 +1,5 @@
 //! 1920x1200 kare süreleri, GPU'nun bitirmesi dahil.
-//! `cargo run -p jw-gpu --release --example bench -- /dev/dri/renderD129 [kare]`
+//! `cargo run -p jw-gpu --release --example gpu_bench -- /dev/dri/renderD129 [kare]`
 
 use jw_gpu::{FrameCtx, Gpu, Target, Texture};
 use jw_render::{Canvas, Format, Image, Rect, Transform};
@@ -42,7 +42,7 @@ fn wait(ep: &Epoll, fence: Option<jw_sys::OwnedFd>) {
 fn main() {
     let mut args = std::env::args().skip(1);
     let Some(node) = args.next() else {
-        eprintln!("kullanım: bench /dev/dri/renderD* [kare]");
+        eprintln!("kullanım: gpu_bench /dev/dri/renderD* [kare]");
         return;
     };
     let frames: usize = args.next().and_then(|n| n.parse().ok()).unwrap_or(500);

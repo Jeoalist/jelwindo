@@ -41,6 +41,8 @@ pub unsafe fn ioctl<T>(fd: RawFd, req: u64, arg: *mut T) -> io::Result<i32>;    
 pub const fn ior/iow/iowr<T>(ty: u8, nr: u8) -> u64;  pub const fn io(ty: u8, nr: u8) -> u64;
 pub fn peer_cred(sock: RawFd) -> io::Result<(i32 /*pid*/, u32, u32)>;
 pub fn now_ms() -> u32;  pub fn now_ns() -> u64;      // CLOCK_MONOTONIC
+pub fn local_time(unix: i64) -> io::Result<[i32; 6]>; // yerel yıl, ay, gün, saat, dakika, saniye
+pub fn setsid() -> io::Result<()>;
 pub fn set_nonblocking(fd: RawFd) -> io::Result<()>;  pub fn pipe() -> io::Result<(OwnedFd, OwnedFd)>;
 pub fn dev_numbers(path: &Path) -> io::Result<(u32, u32)>;  pub fn dev_id(path: &Path) -> io::Result<u64>;
 pub fn spawn_shell(cmd: &str, env: &[(String, String)]) -> io::Result<()>; // sh -c, setsid, çift fork: zombi yok,
@@ -212,7 +214,7 @@ tema uygulaması bu dosyayı düzenler (yorumlar korunur); jelwindo inotify ile 
 gaps_in = 1
 gaps_out = 10
 border_size = 1
-layout = "dwindle"          # dwindle | master
+layout = "dwindle"          # dwindle | master | scroll
 workspaces = 10
 focus_follows_mouse = true
 background = "#1e2326"      # duvar kağıdı yokken

@@ -16,14 +16,18 @@ fn syntax_line(text: &str) -> u32 {
 fn default_config_carries_the_users_setup() {
     let (c, w) = ok(DEFAULT_CONFIG);
     assert_eq!(w, []);
-    assert_eq!(c.binds.len(), 57);
+    assert_eq!(c.binds.len(), 58);
     assert_eq!(c.rules.len(), 5);
     assert_eq!(c.startup.len(), 3);
-    assert!(!DEFAULT_CONFIG.contains("/home/jeo"));
+    assert!(!DEFAULT_CONFIG.contains("/home/"));
     assert!(c.env.contains(&("HYPRSHOT_DIR".into(), "/home/u/ekranresmikayıtları".into())));
-    // Varsayılanlar ile örnek dosyanın ortak kısmı ayrışmamalı.
+    // Varsayılanlar ile örnek dosyanın ortak kısmı ayrışmamalı. Tek bilinçli fark: örnek kaydırmalı düzeni açar,
+    // `layout` yazmayan eski dosyalar dwindle kalır.
     let d = Config::default();
-    assert_eq!((&c.general, &c.colors, &c.input, &c.cursor), (&d.general, &d.colors, &d.input, &d.cursor));
+    assert_eq!((c.general.layout, d.general.layout), (LayoutKind::Scroll, LayoutKind::Dwindle));
+    let general = General { layout: d.general.layout, ..c.general.clone() };
+    assert_eq!((&general, &c.colors, &c.input, &c.cursor), (&d.general, &d.colors, &d.input, &d.cursor));
+    assert_eq!(c.scroll, d.scroll);
 
     let on = |key: &str| -> Vec<&Action> {
         let t = Trigger::parse(key).unwrap();
@@ -33,6 +37,7 @@ fn default_config_carries_the_users_setup() {
     assert_eq!(on("SUPER+S").len(), 1);
     assert_eq!(on("SUPER+Z").len(), 1);
     assert_eq!(on("SUPER+M"), [&Action::Quit]);
+    assert_eq!(on("SUPER+W"), [&Action::CycleWidth]);
     assert_eq!(on("SUPER+0"), [&Action::Workspace(WorkspaceTarget::Id(10))]);
     assert_eq!(on("SUPER+wheel_up"), [&Action::Workspace(WorkspaceTarget::Existing(1))]);
     let vol = c.binds.iter().find(|b| b.trigger == Trigger::parse("XF86AudioMute").unwrap()).unwrap();
@@ -190,7 +195,7 @@ fn load_paths() {
     let dir = std::env::temp_dir().join(format!("jw-config-test-{}", std::process::id()));
     let file = dir.join("sub/config.toml");
     let (c, w) = Config::load_or_create(&file).unwrap();
-    assert!(w.is_empty() && c.binds.len() == 57);
+    assert!(w.is_empty() && c.binds.len() == 58);
     std::fs::write(&file, b"a = 1\n\xff").unwrap();
     // Var olan dosya ezilmez.
     assert!(matches!(Config::load_or_create(&file), Err(LoadError::Syntax { line: 2, .. })));
@@ -272,4 +277,21 @@ fn matcher_agrees_with_backtracking() {
     assert!(Pattern::new(r"^a\.b$").0.is_match("a.b"));
     assert!(!Pattern::new(r"^a\.b$").0.is_match("axb"));
     assert!(Pattern::new("^$").0.is_match("") && !Pattern::new("^$").0.is_match("a"));
+}
+
+#[test]
+fn scroll_section() {
+    let (c, w) = ok("[general]\nlayout = 'scroll'\nworkspace_then_window = false\n[scroll]\ncolumn_width = 0.5\nwidths = [0.25, 1]\n");
+    assert_eq!(w, []);
+    assert_eq!((c.general.layout, c.general.workspace_then_window), (LayoutKind::Scroll, false));
+    assert_eq!(c.scroll, Scroll { column_width: 0.5, widths: vec![0.25, 1.0] });
+    // Kötü öğeler atlanır, sınır dışı genişlik çekilir.
+    let (c, w) = ok("[scroll]\ncolumn_width = 3\nwidths = [0.5, 0, 'x', 1.5, nan]\n");
+    assert_eq!(c.scroll, Scroll { column_width: 1.0, widths: vec![0.5] });
+    assert_eq!(w.len(), 5);
+    for bad in ["[]", "3", "['a']"] {
+        let (c, w) = ok(&format!("[scroll]\nwidths = {bad}\n"));
+        assert_eq!(c.scroll, Config::default().scroll, "{bad}");
+        assert!(!w.is_empty(), "{bad}");
+    }
 }

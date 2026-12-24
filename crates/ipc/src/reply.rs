@@ -311,7 +311,9 @@ fn client(c: &Client, json: bool) -> String {
     "xdgDescription": {},
     "contentType": {},
     "tearingHint": false,
-    "stableId": "{:x}"
+    "stableId": "{:x}",
+    "stackOrder": {},
+    "pixelRect": [{}, {}, {}, {}]
 }}"#,
             c.addr,
             c.mapped,
@@ -342,6 +344,11 @@ fn client(c: &Client, json: bool) -> String {
             js(&c.xdg_description),
             js(&c.content_type),
             c.stable_id,
+            c.stack,
+            c.pixels[0],
+            c.pixels[1],
+            c.pixels[2],
+            c.pixels[3],
         )
     } else {
         format!(

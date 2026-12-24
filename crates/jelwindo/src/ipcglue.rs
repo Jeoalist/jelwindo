@@ -25,6 +25,7 @@ fn layout_name(k: LayoutKind) -> &'static str {
     match k {
         LayoutKind::Dwindle => "dwindle",
         LayoutKind::Master => "master",
+        LayoutKind::Scroll => "scroll",
     }
 }
 
@@ -59,6 +60,7 @@ fn describe(a: &Action) -> (&'static str, String) {
         Action::Float => ("float", none()),
         Action::Fullscreen => ("fullscreen", none()),
         Action::ToggleSplit => ("togglesplit", none()),
+        Action::CycleWidth => ("cyclewidth", none()),
         Action::Focus(x) => ("focus", d(x)),
         Action::MoveWindow(x) => ("movewindow", d(x)),
         Action::Workspace(t) => ("workspace", w(t)),
@@ -149,6 +151,10 @@ impl Server {
     fn snap_clients(&self) -> Vec<ipc::Client> {
         let mut order: Vec<(u64, Wid)> = self.wins.values().filter(|w| w.mapped).map(|w| (w.focus_at, w.id)).collect();
         order.sort_unstable_by(|a, b| b.cmp(a));
+        // `places()` ile aynı sıra: özel alan açık olduğu ekranda ötekilerin üstündedir.
+        let special = |w: &Win| self.outs.iter().any(|o| o.special == Some(w.ws));
+        let mut stack: Vec<&Win> = self.wins.values().filter(|w| w.mapped).collect();
+        stack.sort_by_key(|w| (special(w), w.stack_key()));
         let idle: Vec<Sid> = self.idle_inhibitors.iter().map(|i| self.root(i.2)).collect();
         self.wins
             .values()
@@ -176,6 +182,11 @@ impl Server {
                     focus_history_id: order.iter().position(|o| o.1 == w.id).unwrap_or(0) as i32,
                     inhibiting_idle: idle.contains(&w.surf),
                     stable_id: w.id,
+                    stack: stack.iter().position(|s| s.id == w.id).unwrap_or(0) as i32,
+                    pixels: self.win_out(w).map_or([0; 4], |o| {
+                        let c = self.win_box(w, o).content;
+                        [c.x, c.y, c.w, c.h]
+                    }),
                     ..Default::default()
                 }
             })
@@ -321,6 +332,10 @@ impl Server {
             Dispatch::ToggleSplit => {
                 let w = self.pick(&Sel::Active)?;
                 self.toggle_split(w);
+            }
+            Dispatch::CycleWidth => {
+                let w = self.pick(&Sel::Active)?;
+                self.cycle_width(w);
             }
             Dispatch::Pseudo => {
                 let w = self.pick(&Sel::Active)?;

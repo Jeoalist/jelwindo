@@ -74,6 +74,9 @@ Yok: `xdg_toplevel_icon`, XWayland, ekran paylaşımı.
 - `zxdg_toplevel_decoration_v1` her `set_mode`'a configure ile yanıt verir: protokol böyle ister, döngüyü önlemek istemcinin işidir.
 - Yalnızca `RESIZE` isteyen popup tümüyle dışarıdaysa yerinde kalır: küçültmek boyutu sıfırlardı, kaydırmayı istemci istemedi.
 - Boşta kalma engeli, yüzeyi görünmez olduğu an kalkar ve süre o andan sayılır.
+- "Görünür" iki ayrı sorudur: `win_shown` (alanı açık, tam ekranın arkasında değil) odak seçiminde, `win_visible` (üstelik bir parçası ekranda)
+  çizim, girdi, boşta kalma ve IPC'de kullanılır. Yalnızca kaydırmalı düzende ayrışırlar (`docs/layout.md`).
+- Rakam dizisi (`workspace_then_window`) kısayol durdurucudan önce gelir: dizi sürerken seçilen uzak masaüstü penceresi rakam almaz.
 - Bozuk ayar açılışı engellemez, yerleşik ayar kullanılır. Yenilemede başlangıç komutları yeniden çalışmaz.
 - `RLIMIT_NOFILE` yalnızca sunucuda yükseltilir, çocuklarda geri alınır.
 
@@ -89,7 +92,7 @@ Yok: `xdg_toplevel_icon`, XWayland, ekran paylaşımı.
 
 ```
 eDP-2: 6000 karenin 40 tanesi geç (0 kaçan, 0 hazırken kaçan; 0 dinlenmeden sonra, en çok 0.0 ms önce hazır), en uzunu 10.7 ms; ort. ms
-bekleme/çizim/istemci GPU/GPU/ekran: geç 0.1/0.2/1.5/1.8/7.1, tümü ...; en uzun çizim 0.5, gönderim 0.2 ms
+bekleme/çizim/istemci GPU/GPU/ekran: geç 0.1/0.2/1.5/1.8/7.1, tümü ...; en uzun çizim 0.5 (işlemcide 0.4), gönderim 0.2 ms
 ```
 (Sayılar örnektir.)
 
@@ -99,6 +102,7 @@ bekleme/çizim/istemci GPU/GPU/ekran: geç 0.1/0.2/1.5/1.8/7.1, tümü ...; en u
   önceki kareden en az 100 ms sonra gelenler. "en çok … önce hazır": en büyük pay. Tek başına kusur kanıtı değildir (aşağıda).
 - Süreler: commit → çizim başı / bizim CPU / istemcinin kendi GPU işi / bizim GPU / hazır → ekran. GPU anları çekirdeğin
   sync_file kayıtlarından, kare çıktıktan sonra okunur; beklenmez ve uyandırmaz. "gönderim" büyükse flip çağrısı bekletiyordur.
+  "işlemcide", en uzun çizimin gerçekten hesapla geçen kısmıdır; çizim uzun ama bu kısaysa süre sırada beklemeye ya da sürücüye gitmiştir.
 
 **İnceleme (23 Aralık 2026).** Canlı oturum 10 sn'de 30-80 geç kare, en uzunu çoğunlukla 10.6-10.8 ms gösteriyordu.
 
@@ -127,6 +131,18 @@ bekleme/çizim/istemci GPU/GPU/ekran: geç 0.1/0.2/1.5/1.8/7.1, tümü ...; en u
   Bedeli, dinlenmeden sonraki ilk karede en çok bir dönem gecikmedir. Yeni satırdaki iki sayı iki durumu ayırır. Doğrulamak için
   `/sys/kernel/debug/dri/*/i915_edp_psr_status` (root) okunabilir ya da `i915.enable_psr=0` ile bir oturum karşılaştırılabilir.
 
+**Pencere açılırken uzun kareler (24 Aralık 2026, canlı günlük, 11:01 oturumu).** 20 dakikada dakikada 0-5 `kaçan`.
+
+- Açılışta tek bir 342 ms'lik kare var; 339 ms'si `gönderim`, yani ilk mod ayarı. Yinelenmez.
+- Sonra en uzun kareler 18.4 ve 20.2 ms; aynı dakikalarda en uzun çizim 10.4 ve 9.6 ms (öteki dakikalarda 0.3-4). İkisi de Rider'ın
+  açıldığı dakikalar. Art arda açılan ghostty pencereleri tek başına çizimi uzatmıyor.
+- shm dokusu yüklemek nedeni açıklamıyor: aynı Intel GPU'da 2560x1520'lik yeni tampon ve yeni doku ortanca 1.4, en çok 3.7 ms (hazır dokuda
+  tek bir 6.9 ms).
+- Derleme ve test yükü altında canlı sunucunun işlemci sırası beklediği anlar `schedstat` ile ölçüldü: 115 sn'de toplam 84 ms, tek seferde
+  57, 9 ve 9 ms. Rider açılırken de makine doludur; bu en olası açıklama, ama o iki kare için **kanıtlanmadı**.
+- Çizim değiştirilmedi. Satıra "işlemcide" eklendi; bir sonraki böyle dakika ikisini ayırır. Sıra beklemek çıkarsa çare sunucunun
+  önceliğini yükseltmektir (kullanıcı sınırları izin vermiyor: `RLIMIT_RTPRIO` ve `RLIMIT_NICE` 0; rtkit ya da servis ayarı gerekir).
+
 ## Donanım denemesi (23 Aralık 2026, 15:41, `yedek/deneme-154143.log`)
 
 `scripts/ilk-deneme.sh`, 120 sn, logind + DRM. Kullanıcı düzgün çalıştığını bildirdi. Günlüğe göre:
@@ -150,7 +166,7 @@ kapandı. jelwindo'ya geri dönüş denenmedi.
 - Yazılım imleci çizilirken `overlay_cursor=0` ile `copy_with_damage` imleç hasarında da uyanır: fazladan kopya, görüntü doğrudur.
   Donanım imlecinde olmaz. Ayırmak her çizim yolunda ikinci bir hasar bölgesi isterdi.
 - **`--renderer cpu` ile hyprpaper açılmaz** ("Missing protocols"). GPU ile aradaki tek global farkı dmabuf'tur; neden büyük
-  olasılıkla odur. GPU kaybedilip CPU'ya düşülürse de duvar kâğıdı gidebilir.
+  olasılıkla odur. GPU kaybedilip CPU'ya düşülürse de duvar kâğıdı gidebilir. `jelpaper` iki yolda da çalışır.
 - dmabuf ile verilen imleç görüntüsü yerine ok gösterilir.
 - Kilitliyken VT'ye dönüşte DRM çok kısa süre son kareyi gösterebilir (koddan çıkarım, denenmedi).
 - zen'in ilk açılış (karşılama) penceresi boyutunu kendisi sabitler, karoda kırpılır. Normal penceresi doğru yerleşir.

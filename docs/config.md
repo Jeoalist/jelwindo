@@ -16,10 +16,30 @@ Ayarlar tek bir TOML dosyasındadır: `$XDG_CONFIG_HOME/jelwindo/config.toml` (t
 | `gaps_in` | `1` | 0..200 | Her pencerenin çevresindeki boşluk; iki pencere arasında bunun iki katı kalır |
 | `gaps_out` | `10` | 0..500 | Ekran kenarındaki boşluk |
 | `border_size` | `1` | 0..50 | Pencere kenarlığının kalınlığı |
-| `layout` | `"dwindle"` | `"dwindle"`, `"master"` | Döşeme düzeni |
+| `layout` | `"dwindle"` | `"dwindle"`, `"master"`, `"scroll"` | Döşeme düzeni. Örnek dosya `"scroll"` yazar; anahtar hiç yoksa `"dwindle"` |
 | `workspaces` | `10` | 1..100 | Çalışma alanı sayısı |
 | `focus_follows_mouse` | `true` | `true`, `false` | Odak fareyi izler |
+| `workspace_then_window` | `true` | `true`, `false` | Alan rakamından sonra, SUPER bırakılmadan basılan rakam pencere seçer (aşağıda) |
 | `background` | `"#1e2326"` | renk | Duvar kağıdı yokken arka plan |
+
+**`workspace_then_window`:** SUPER+2 hemen 2. alana geçer. SUPER basılı kalırken gelen her rakam o alanın n'inci penceresini seçer:
+SUPER+2, 4 = 2. alanın 4. penceresi. 0, onuncudur.
+
+- Numarası (`1`..) yazılı `workspace` bağları için, bağda en az bir değiştirici varken geçerlidir; her düzende ve zaten açık olan alanda da çalışır.
+- Sıra: döşenen pencereler soldan sağa, aynı hizadakiler yukarıdan aşağı; sonra aynı kuralla yüzenler.
+- Dizi; değiştirici bırakılınca, başka bir bağ çalışınca, alan başka yoldan (IPC, çubuk, öteki ekran) değişince, oturum
+  kilitlenince ya da bu ayar kapatılınca biter; sonraki rakam olağan kısayoldur. Olmayan numara hiçbir şey yapmaz ve diziyi bitirmez.
+- Bu arada başka alana rakamla geçmek için SUPER bırakılıp yeniden basılır. Tuş tekrarı pencere seçmez, dizideki rakamlar istemciye gitmez.
+- Alanda tam ekran pencere varken döşenen başka bir pencere seçilirse tam ekran kapanır; yüzen seçilirse onun üstünde görünür.
+
+### `[scroll]`
+
+Yalnızca `layout = "scroll"` iken. Davranış: `docs/layout.md`.
+
+| Anahtar | Varsayılan | Geçerli değerler | Açıklama |
+|---|---|---|---|
+| `column_width` | `0.6667` | 0.1..1.0 | Yeni sütunun, kullanılabilir genişliğe oranı. Tek pencere hep alanı kaplar |
+| `widths` | `[0.5, 0.6667, 1.0]` | 0.1..1.0 sayıları | `cyclewidth` bunları sırayla uygular; hatalı öğe atlanır |
 
 ### `[colors]`
 
@@ -108,6 +128,7 @@ Tuş şunlardan biridir:
 | `float` | | Yüzen / döşenmiş arasında geçirir |
 | `fullscreen` | | Tam ekranı açıp kapatır |
 | `togglesplit` | | Bölünmeyi yan yana / üst üste çevirir |
+| `cyclewidth` | | `scroll` düzeninde sütunu `scroll.widths`'teki sıradaki genişliğe getirir; öteki düzenlerde bir şey yapmaz |
 | `pseudo` | | Pencereyi hücresinde kendi boyutunda tutar |
 | `focus` | `left` `right` `up` `down` | Odağı o yöndeki pencereye verir |
 | `movewindow` | `left` `right` `up` `down` | Pencereyi o yöndekiyle değiştirir |
@@ -183,5 +204,5 @@ dedupe_binds(uyan_bağlar) -> Vec<&Bind>;     Color::premultiplied();  toml::par
 
 ### Testler
 
-`cargo test -p jw-config`: 14 test geçti. Kapsam: örnek dosyanın uyarısız yüklenmesi, satır numaraları, 60.000 rastgele ve 1.500 bozulmuş dosya
+`cargo test -p jw-config`: 15 test geçti. Kapsam: örnek dosyanın uyarısız yüklenmesi, satır numaraları, 60.000 rastgele ve 1.500 bozulmuş dosya
 (panik yok), eşleştiricinin geri izlemeli bir uygulamayla 200.000 karşılaştırması.

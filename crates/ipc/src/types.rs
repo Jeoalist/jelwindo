@@ -92,7 +92,7 @@ pub struct Workspace {
     pub last_window: Option<u64>,
     pub last_window_title: String,
     pub persistent: bool,
-    /// `dwindle` | `master`
+    /// `dwindle` | `master` | `scroll`
     pub layout: String,
 }
 
@@ -128,6 +128,10 @@ pub struct Client {
     /// `none` | `photo` | `video` | `game`
     pub content_type: String,
     pub stable_id: u64,
+    /// Çizim sırası; büyük olan üsttedir. Hyprland'de yoktur (`stackOrder`).
+    pub stack: i32,
+    /// `at`/`size`'ın yuvarlanmamış hâli: monitörün sol üstüne göre fiziksel piksel. Hyprland'de yoktur (`pixelRect`).
+    pub pixels: [i32; 4],
 }
 
 impl Default for Client {
@@ -159,6 +163,8 @@ impl Default for Client {
             xdg_description: String::new(),
             content_type: "none".into(),
             stable_id: 0,
+            stack: 0,
+            pixels: [0; 4],
         }
     }
 }
@@ -281,6 +287,8 @@ pub enum Dispatch {
     MoveWindow(Dir),
     FocusWindow(Sel),
     ToggleSplit,
+    /// Kaydırmalı düzende sütunu sıradaki genişliğe getirir.
+    CycleWidth,
     Pseudo,
     Pin(Sel),
     /// `exact` ise dx,dy yeni boyuttur.

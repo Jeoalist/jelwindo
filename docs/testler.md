@@ -6,11 +6,29 @@ DRM, logind, evdev/touchpad ve VT geçişi burada **denenmez**.
 ## Çalıştırma
 
 ```sh
+scripts/test.sh          # hepsi: denetimler, birim testleri, CPU ve GPU çizimiyle uçtan uca testler
+scripts/test.sh -n 10    # kararsız test aramak için art arda 10 kez
+```
+
+Betik sırayla betik sözdizimini, dış bağımlılık olmadığını, uyarısız derlemeyi (`--all-targets`) ve `config.example.toml`'u denetler; sonra
+testleri `test-env.sh` içinde koşut çalıştırır (toplam en çok 6 iş). Yalnızca düşenlerin çıktısını basar, tam çıktı `target/test/`
+altındadır. Hepsi geçerse çıkış kodu 0, yoksa 1. Derlenmiş hâlde 20 sn'den kısa sürer. `rustfmt` ve `clippy` ölçüt değildir: kod elle,
+geniş satırlarla biçimlenir.
+
+`grim`, `wl-clipboard`, `python3` ve Pillow gerekir; `weston` ya da GPU yoksa ilgili testler atlanır.
+
+Tek tek (`cargo` komutları `scripts/test-env.sh --` ile de çalışır):
+
+```sh
 cargo test -p jelwindo                              # CPU çizimi
 JW_TEST_RENDERER=gpu cargo test -p jelwindo         # aynı testler GPU ile
+scripts/test-env.sh -- cargo test -p jeshot         # jeshot
 scripts/dene-uygulamalar.sh -r gpu                  # gerçek uygulamalar, ekran görüntüsüyle (target/deneme/TARİH)
 scripts/dene-uygulamalar.sh -r gpu ghostty jestart  # yalnızca bunlar
 ```
+
+**Ev dizini:** `test-env.sh` içinde `HOME` geçicidir, gerçek ev dizini salt okunurdur. Yalnızca bu depo, çalışma dizini, `CARGO_HOME`,
+`RUSTUP_HOME` ve `CARGO_TARGET_DIR` yazılabilir. Gerçekten gerekiyorsa `--real-home`.
 
 Bir test düşerse sunucu günlüğünün son 40 satırı basılır.
 
@@ -21,8 +39,10 @@ Bir test düşerse sunucu günlüğünün son 40 satırı basılır.
 | `tests/common/mod.rs` | `Srv`: sunucuyu başlatır, IPC ile girdi gönderir, screencopy ile piksel okur; yalnızca kendi sürecini öldürür |
 | `tests/common/client.rs` | `Client`: jw-wire üstünde istemci. Pencere, popup, katman, kilit; configure'ları kendisi onaylar, tüm olayları kaydeder. `auto = false` yanıtsız istemci yapar |
 | `tests/arac_denetimi.rs` | Test istemcisinin weston'a karşı denetimi (weston yoksa atlanır) ve JSON okuyucu |
-| `tests/pencereler.rs` | 22 uçtan uca test |
+| `tests/pencereler.rs` | 23 uçtan uca test |
+| `tests/serit.rs` | 17 test: kaydırmalı düzen (kısmen görünen sütunun pikselleri, iki ekran, fare, ölçek 1.5, canlı geçiş) ve rakam dizisi; öteki ekrana sessiz taşıma; tohumlu 5 x 400 rastgele işlem (delik, çakışma, görünmeyen odak, çizim sırası) |
 | `tests/kotu_istemciler.rs` | 10 kötü istemci testi; her birinin sonunda yeni bir istemci pencere açıp kapatabilmelidir |
+| `crates/jeshot/tests/uctan_uca.rs` | 12 test: gerçek `jeshot`; `grim`, PIL ve `wl-paste` ile karşılaştırma |
 | `scripts/dene-uygulamalar.sh` | Gerçek uygulamalar `test-env.sh` içinde, 1920x1200, ölçek 1.5; HOME da geçicidir |
 
 **pencereler:** tek pencere ve kenarlık pikselleri, 2-4 pencerede döşeme ve kapanınca yeniden yerleşme, odak (fare, tıklama, IPC), tuşların
@@ -33,11 +53,11 @@ sığmayan kenarlık, 101 özel alan, gizlenen boşta kalma engeli.
 **kotu_istemciler:** bozuk iletiler, rastgele veri, olmayan/yanlış türde nesne, geçersiz ya da yok edilmiş tampon, kısaltılmış shm havuzu, hiç okumayan
 istemci, her aşamada kopma, yanıtsız istemci, 20.000 yüzey + 100 pencere, kesirli viewport kaynağı, protokol hatası ve başkasının kilidini açma denemesi.
 
-## Sonuçlar (23 Aralık 2026)
+## Sonuçlar (24 Aralık 2026)
 
-- `cargo test -p jelwindo`: tümü geçti; `pencereler` ve `kotu_istemciler` arka arkaya 5 kez ve GPU çizimiyle de geçti.
-- İlk çalıştırmada düşen tek test (`tiles_without_overlap_and_reflows`) test istemcisinin hatasıydı: yok edilmiş `xdg_surface`'i onaylıyordu.
-- `dene-uygulamalar.sh -r gpu`: ghostty, nemo, jestart, ags-rs, hyprpaper, zen açıldı; grim çalıştı; wl-copy/wl-paste 400 KB'yi birebir aktardı.
+- `scripts/test.sh`: 416 test geçti (birim 203, sunucu 84 CPU + 84 GPU, jeshot 33 CPU + 12 GPU), 2 yok sayıldı; derlenmiş hâlde 13-20 sn.
+- Rastgele işlemler ayrıca 80 tohumla (32.000 işlem) denendi: hata yok.
+- `dene-uygulamalar.sh -r gpu` (23 Aralık): ghostty, nemo, jestart, ags-rs, hyprpaper, zen açıldı; grim çalıştı; wl-copy/wl-paste 400 KB'yi birebir aktardı.
 
 ## Bilinmesi gerekenler
 
@@ -50,5 +70,5 @@ istemci, her aşamada kopma, yanıtsız istemci, 20.000 yüzey + 100 pencere, ke
 
 ## Kapsam dışı
 
-DnD, birincil seçim, pointer constraints, idle, foreign-toplevel, çoklu ekran, fareyle taşıma/boyutlandırma, üç parmak kaydırma, `code:N` ve tekerlek
-kısayolları, pencere kuralları, kesirli ölçekte piksel denetimi, doğrudan tarama ve kare zamanlaması için test yazılmadı.
+Pointer constraints, foreign-toplevel, fareyle taşıma (boyutlandırma yalnızca şeritte), üç parmak kaydırma, `code:N` ve tekerlek
+kısayolları, pencere kuralları, doğrudan tarama ve kare zamanlaması için test yazılmadı.

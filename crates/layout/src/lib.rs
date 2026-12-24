@@ -1,12 +1,15 @@
-//! Döşeme düzenleri: Dwindle ve Master. Saf mantık; pencereler `u64` kimlik, çıktı mantıksal piksel.
+//! Döşeme düzenleri: Dwindle, Master ve Scroll. Saf mantık; pencereler `u64` kimlik, çıktı mantıksal piksel.
 //!
 //! Değişmezler: dikdörtgenler çakışmaz, boşluklar 0 iken alanı tam kaplar, hiçbir girdi paniğe yol açmaz.
+//! Scroll alanı tam kaplamak zorunda değildir ve dışına taşabilir.
 
 mod dwindle;
 mod master;
+mod scroll;
 
 pub use dwindle::Dwindle;
 pub use master::Master;
+pub use scroll::Scroll;
 
 /// Bir pencerenin (boşluklar hariç) inmemeye çalışılan en küçük kenarı. Alan yetmezse eşit paylaşılır.
 pub const MIN_SIZE: i32 = 32;
@@ -166,6 +169,22 @@ pub trait Layout {
     fn cell_rects(&self, area: Rect) -> Vec<(u64, Rect)>;
     /// Pencereler, `arrange` ile aynı sırada.
     fn windows(&self) -> Vec<u64>;
+
+    // Yalnızca `Scroll`'da anlamlı olanlar.
+
+    /// Bundan sonra görünümde bütünüyle tutulacak pencere; `None` görünümü olduğu yerde bırakır. `true`: yeniden yerleştir.
+    fn reveal(&mut self, _win: Option<u64>) -> bool {
+        false
+    }
+    /// Pencereye özel genişlik (alana oran); varsayılandaysa `None`.
+    fn width(&self, _win: u64) -> Option<f64> {
+        None
+    }
+    fn set_width(&mut self, _win: u64, _width: Option<f64>) {}
+    /// Genişliği listedeki bir sonrakine geçirir.
+    fn cycle_width(&mut self, _win: u64, _widths: &[f64]) -> bool {
+        false
+    }
 
     /// Pencereyi `dx`, `dy` kadar büyütür (negatifse küçültür): önce sağ/alt kenarı, o ekran
     /// kenarıysa sol/üst kenarı oynatır.

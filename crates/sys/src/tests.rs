@@ -396,3 +396,11 @@ fn fence_queries_fail_softly() {
     assert_eq!(fence_time(r.as_raw_fd()), None);
     assert!(dmabuf_fence(r.as_raw_fd()).is_err());
 }
+
+#[test]
+fn local_time_fields() {
+    // Dilimden bağımsız: gün farkı en çok bir, saniye aynı (2026-03-07 12:00:05 UTC).
+    let t = local_time(1_772_884_805).unwrap();
+    assert_eq!((t[0], t[1], t[5]), (2026, 3, 5));
+    assert!((6..=8).contains(&t[2]) && (0..24).contains(&t[3]) && (0..60).contains(&t[4]), "{t:?}");
+}

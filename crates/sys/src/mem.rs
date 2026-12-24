@@ -42,6 +42,8 @@ pub struct Mmap {
 
 // Eşleme sürece aittir, iş parçacığına bağlı değildir.
 unsafe impl Send for Mmap {}
+// `&Mmap` yalnızca okur; yazmak `&mut` ister.
+unsafe impl Sync for Mmap {}
 
 impl Mmap {
     /// Salt okunur, MAP_PRIVATE (wl_keyboard.keymap v7+ bunu şart koşar).

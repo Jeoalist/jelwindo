@@ -33,6 +33,8 @@ if [[ ${1-} != --ic ]]; then
     mkdir -p "$out"
     out=$(realpath "$out")
     rc=0
+    # Gerçek ev dizini içeride salt okunurdur; çalışma dizini yazılabilir kalır.
+    cd "$out"
     "$here/test-env.sh" -- "$self" --ic "$out" "$bin" "$renderer" "$HOME" "$@" || rc=$?
     echo "Sonuçlar: $out"
     exit "$rc"
@@ -43,8 +45,6 @@ fi
 out=$2 bin=$3 renderer=$4 real=$5
 shift 5
 
-export HOME=$JW_TEST_ENV/home
-mkdir -p "$HOME"
 ln -s "$XDG_CONFIG_HOME" "$HOME/.config"
 for d in ags ags-rs ghostty jestart gtk-3.0 gtk-4.0 fontconfig dconf; do
     [[ ! -e $real/.config/$d ]] || cp -a "$real/.config/$d" "$XDG_CONFIG_HOME/"

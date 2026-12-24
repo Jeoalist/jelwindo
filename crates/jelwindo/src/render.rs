@@ -638,7 +638,7 @@ impl Server {
                 Err(e) => return Shown::Failed(e),
             };
             let Some(fb) = slot.fb else { return Shown::Failed("fb yok".into()) };
-            stats.now.submitted = jw_sys::now_ns();
+            stats.drawn();
             stats.fence = fence.as_ref().and_then(|f| f.try_clone().ok());
             backend.present_fb(idx, fb, fence, &brects(damage))
         };

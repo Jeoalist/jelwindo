@@ -4,7 +4,7 @@
 use crate::buffer::{BufKind, Buffer};
 use crate::compositor::{Surface, scale_out};
 use crate::state::*;
-use crate::wm::px;
+use crate::wm::{px, px_rect};
 use jw_render::Transform;
 
 /// Kareler arasında aynı öğeyi tanıyan anahtar.
@@ -180,10 +180,11 @@ impl Server {
         let mut roots = Vec::new();
         for (n, ws) in [Some(o.ws), o.special].into_iter().enumerate().filter_map(|(n, w)| Some((n, w?))) {
             let mut list: Vec<&Win> = self.wins.values().filter(|w| w.ws == ws && self.win_visible(w)).collect();
-            // Döşenenler, tam ekran, yüzenler, sabitlenenler.
-            list.sort_by_key(|w| (if w.fs != 0 { 1 } else { 2 * w.floating as u8 + w.pinned as u8 }, w.raised));
+            list.sort_by_key(|w| w.stack_key());
             for w in list {
                 let b = self.win_box(w, o);
+                // Kısmen dışarıda kalan sütun yandaki dikey çubuğun altına girmesin.
+                let full = if self.scrolls(w) { px_rect(o.usable.translate(-o.x, -o.y), o.scale).intersect(&full) } else { full };
                 if w.fs == 2 {
                     covered = true;
                     v.push(black(1 + n as u32));

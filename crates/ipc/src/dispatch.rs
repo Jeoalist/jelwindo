@@ -211,6 +211,8 @@ fn exec(c: &str) -> Parsed {
 fn layout(arg: &str) -> Parsed {
     match arg.trim() {
         "togglesplit" => cmd(Dispatch::ToggleSplit),
+        // İkincisi Hyprland'ın kaydırma düzenindeki adıdır.
+        "cyclewidth" | "colresize +conf" => cmd(Dispatch::CycleWidth),
         a => Err(format!("unsupported layout message '{a}'")),
     }
 }

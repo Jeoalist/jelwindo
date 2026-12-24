@@ -14,6 +14,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
@@ -91,6 +92,8 @@ pub struct Srv {
     clients: RefCell<Vec<Client>>,
 }
 
+/// Sunucu ikilisi. Başka crate'in testleri (jeshot) `Srv`'den önce kendisi atar; cargo yolu yalnızca burada verir.
+pub static SERVER_BIN: OnceLock<PathBuf> = OnceLock::new();
 static SEQ: AtomicU32 = AtomicU32::new(0);
 
 impl Srv {
@@ -107,8 +110,14 @@ impl Srv {
         fs::set_permissions(dir.join("run"), fs::Permissions::from_mode(0o700)).unwrap();
         fs::write(dir.join("config/jelwindo/config.toml"), cfg.replace("@DIR@", dir.to_str().unwrap())).unwrap();
         let log = fs::File::create(dir.join("log")).unwrap();
-        let child = Command::new(env!("CARGO_BIN_EXE_jelwindo"))
-            .args(["--backend", "headless", "--size", &format!("{W}x{H}"), "--test-ipc"])
+        let bin = SERVER_BIN.get_or_init(|| match option_env!("CARGO_BIN_EXE_jelwindo") {
+            Some(p) => p.into(),
+            None => panic!("SERVER_BIN atanmadı"),
+        });
+        let child = Command::new(bin)
+            .args(["--backend", "headless", "--test-ipc"])
+            // `--size` yinelenince her biri ayrı ekrandır; kendi boyutunu veren testte varsayılan eklenmez.
+            .args(if extra.contains(&"--size") { vec![] } else { vec!["--size".into(), format!("{W}x{H}")] })
             .args(["--renderer", &std::env::var("JW_TEST_RENDERER").unwrap_or_else(|_| "cpu".into())])
             .arg("--config")
             .arg(dir.join("config/jelwindo/config.toml"))
@@ -174,6 +183,10 @@ impl Srv {
         let c = Client::new(self.connect_raw());
         self.clients.borrow_mut().push(c.clone());
         self.sync(&c);
+        // Sessizce CPU'ya düşen sunucuyla GPU denenmiş sayılmaz.
+        if std::env::var("JW_TEST_RENDERER").is_ok_and(|r| r == "gpu") {
+            assert!(self.log().contains("çizim: GPU"), "GPU ile çizilmiyor");
+        }
         c
     }
 

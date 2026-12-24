@@ -14,7 +14,7 @@ const HELP: &str = "jelwindo: Wayland döşeme compositor'ı
 Kullanım: jelwindo [seçenekler]
 
   --backend auto|drm|nested|headless   auto: WAYLAND_DISPLAY varsa pencere içinde, yoksa ekranda
-  --size GxY                           nested/headless boyutu (varsayılan 1280x800)
+  --size GxY                           nested/headless boyutu (varsayılan 1280x800); headless'ta her yinelemesi bir ekran
   --config YOL                         ayar dosyası
   --renderer auto|gpu|cpu
   --exit-after SANİYE                  süre dolunca kendiliğinden kapan
@@ -27,7 +27,7 @@ Kullanım: jelwindo [seçenekler]
 #[derive(Default)]
 struct Cli {
     backend: String,
-    size: (i32, i32),
+    sizes: Vec<(i32, i32)>,
     config: Option<PathBuf>,
     renderer: Option<RendererPref>,
     exit_after: Option<Duration>,
@@ -38,7 +38,7 @@ struct Cli {
 }
 
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Cli>, String> {
-    let mut c = Cli { backend: "auto".into(), size: (1280, 800), ..Cli::default() };
+    let mut c = Cli { backend: "auto".into(), ..Cli::default() };
     while let Some(a) = args.next() {
         let (name, inline) = match a.split_once('=') {
             Some((n, v)) if n.starts_with("--") => (n.to_string(), Some(v.to_string())),
@@ -55,7 +55,8 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Cli>, String> 
             "--size" => {
                 let v = val()?;
                 let p = v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
-                c.size = p.filter(|(w, h)| (64..=16384).contains(w) && (64..=16384).contains(h)).ok_or(format!("geçersiz boyut: {v}"))?;
+                let ok = p.filter(|(w, h)| (64..=16384).contains(w) && (64..=16384).contains(h));
+                c.sizes.push(ok.ok_or(format!("geçersiz boyut: {v}"))?);
             }
             "--config" => c.config = Some(val()?.into()),
             "--renderer" => {
@@ -167,11 +168,15 @@ fn run(cli: Cli, path: PathBuf) -> Result<(), String> {
         || std::env::var_os("WAYLAND_SOCKET").is_some_and(|v| !v.is_empty());
     let kind = backend_kind(&cli.backend, nested);
     info!("arka uç: {kind}, ayar: {}", path.display());
-    let (w, h) = cli.size;
+    let mut sizes = cli.sizes;
+    if sizes.is_empty() {
+        sizes.push((1280, 800));
+    }
+    let (w, h) = sizes[0];
     let (backend, name) = match kind {
         "drm" => (jw_backend::open_drm(&input_config(&cfg), &preferred_modes(&cfg)), "drm"),
         "nested" => (jw_backend::open_nested(w, h), "wayland"),
-        _ => (jw_backend::open_headless(&[(w, h)]), "headless"),
+        _ => (jw_backend::open_headless(&sizes), "headless"),
     };
     let backend = backend.map_err(|e| format!("arka uç açılamadı ({kind}): {e}"))?;
     let opts = Options {
@@ -198,7 +203,7 @@ mod tests {
     #[test]
     fn command_line() {
         let c = p("--backend headless --size=800x600 --exit-after 1.5 --renderer cpu --test-ipc").unwrap().unwrap();
-        assert_eq!((c.backend.as_str(), c.size, c.test_ipc), ("headless", (800, 600), true));
+        assert_eq!((c.backend.as_str(), &c.sizes[..], c.test_ipc), ("headless", &[(800, 600)][..], true));
         assert_eq!((c.exit_after, c.renderer), (Some(Duration::from_millis(1500)), Some(RendererPref::Cpu)));
         for bad in ["--size 0x5", "--backend x11", "--exit-after -1", "--exit-after nan", "--config", "--foo", "foo"] {
             assert!(p(bad).is_err(), "{bad}");

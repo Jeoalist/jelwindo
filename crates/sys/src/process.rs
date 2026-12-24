@@ -26,6 +26,11 @@ pub fn raise_nofile_limit() -> io::Result<u64> {
     Ok(l.max)
 }
 
+/// Süreci denetim uçbiriminden koparır. Süreç grubu lideri çağırırsa hata döner.
+pub fn setsid() -> io::Result<()> {
+    crate::cvt(unsafe { ffi::setsid() }).map(drop)
+}
+
 /// `cmd`'yi `sh -c` ile, compositor'dan kopuk çalıştırır. `env` mevcut ortama eklenir/üstüne yazar.
 ///
 /// Çift fork: ara çocuk hemen toplanır, torunu init devralır; zombi kalmaz. `sh` başlatılamazsa

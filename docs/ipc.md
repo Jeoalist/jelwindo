@@ -29,6 +29,7 @@ Metin ve JSON (`-j`, `j/`), `[[BATCH]]` desteklenir.
 | İstek | Durum |
 |---|---|
 | `monitors [all]`, `workspaces`, `activeworkspace`, `clients`, `activewindow`, `layers`, `devices`, `cursorpos` | tam |
+| `clients`, `activewindow` JSON'unda ek alanlar | `stackOrder`: çizim sırası, büyük olan üstte. `pixelRect`: `[x, y, en, boy]`, içeriğin kendi ekranındaki fiziksel yeri; `at`/`size` kesirli ölçekte yuvarlanır. Hyprland'de yoktur, metin çıktısına eklenmez |
 | `version` | ilk satır `jelwindo X`; JSON'da `version` = `0.57.2` (uyum), gerçek sürüm `compositorVersion`. Kitaplık alanları yok |
 | `binds`, `configerrors`, `locked`, `getoption` | `Host`'tan. `getoption` yalnızca sunucunun bildirdikleri ve aşağıdaki sabitler |
 | `submap`, `workspacerules`, `globalshortcuts`, `status`, `splash` | sabit yanıt |
@@ -52,6 +53,7 @@ Metin ve JSON (`-j`, `j/`), `[[BATCH]]` desteklenir.
 | `exec`, `execr` | `exec_cmd("..")`, `exec_raw("..")` |
 | `workspace N\|±N\|r±N\|e±N\|m±N\|name:X\|previous\|empty\|special[:X]` | `focus({ workspace = .. })` |
 | `movetoworkspace[silent] WS[,SEÇİCİ]` | `window.move({ workspace, window, follow \| silent })` |
+| ↳ `silent` | odak ve klavye taşınan pencerenin eski alanında kalır; hedef başka ekranda açıksa oradaki görünüm kaymaz |
 | `togglespecialworkspace [X]` | `workspace.toggle_special("X")` |
 | `movefocus`, `movewindow` `l\|r\|u\|d` | `focus({ direction })`, `window.move({ direction })` |
 | `focuswindow SEÇİCİ` | `focus({ window })` |
@@ -61,6 +63,7 @@ Metin ve JSON (`-j`, `j/`), `[[BATCH]]` desteklenir.
 | `resizeactive`, `moveactive` `[exact] X Y` | `window.resize`, `window.move` `({ x, y, relative })` |
 | `resizewindowpixel`, `movewindowpixel` `[exact] X Y,SEÇİCİ` | aynısı, `window` ile |
 | `togglesplit`, `layoutmsg togglesplit`, `pseudo` | `layout("togglesplit")`, `window.pseudo()` |
+| `layoutmsg cyclewidth` (ya da `colresize +conf`) | `layout("cyclewidth")` |
 | `dpms on\|off\|toggle`, `exit` | `dpms({ action })`, `exit()` |
 | | `reload_config()`, `no_op()` |
 
@@ -131,5 +134,8 @@ Canlı Hyprland'de yalnızca `workspace`, `activewindow` ve `windowtitle` (v2'le
 
 `hyprctl dispatch exec foo --bar` hyprctl'in kendisince reddedilir; `hyprctl dispatch "exec foo --bar"` ya da `--` gerekir.
 
-`test-env.sh` sınırları: `HOME` gerçektir, ağ ad alanı ortaktır (soyut Unix soketleri görünür), `/dev/dri` erişilebilirdir
+`test-env.sh` içinde `HOME` özel ve geçicidir, gerçek ev dizini salt okunurdur; yalnızca depo, çalışma dizini ve cargo/rustup
+dizinleri yazılabilir. `--real-home` ikisini de kaldırır.
+
+`test-env.sh` sınırları: ağ ad alanı ortaktır (soyut Unix soketleri görünür), `/dev/dri` erişilebilirdir
 ama sistem bus'ı gizli olduğundan logind denetimi alınamaz.

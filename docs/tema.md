@@ -7,12 +7,15 @@
 - **Jelwindo hedefi**: "Uygula" ve `tema --apply`, `[colors]` altına `active_border` (vurgu rengi) ve `inactive_border`
   (kart-hover rengi) yazar. Hyprland hedefiyle aynı roller; gradyanın ikinci rengi kullanılmaz. Bölüm yoksa oluşturulur,
   dosya yoksa hedef kapalı görünür. Yeniden yükleme komutu çalıştırılmaz.
-- **Jelwindo sayfası** (`tema --page jelwindo`): general, colors, input, touchpad, cursor, `[[output]]`, `[[bind]]`, `[[rule]]`,
+- **Jelwindo sayfası** (`tema --page jelwindo`): general, scroll, colors, input, touchpad, cursor, `[[output]]`, `[[bind]]`, `[[rule]]`,
   env ve startup. Listelerde ekleme, düzenleme, silme var. Türkçe ve İngilizce.
 - **Tuş yakalama**: "Yakala"ya basıp tuşlara basınca config yazımı üretilir.
 - **"Pencere kenarlıkları" anahtarı** ("Genel" grubunun başında): kapatınca `border_size = 0`, açınca önceki kalınlık yazılır.
 - `tema` zaten açıkken `tema --page <ad>` artık açık pencerede o sayfaya geçer (önceden sayfa isteği yok sayılıyordu).
 - Sekme sayısı 6'yı geçince 1400 sp'den dar pencerede sekme adları simgenin altına iner; yoksa kısalıyorlardı.
+
+- **Yana kayan yerleşim**: `layout = "scroll"`, `workspace_then_window`, `[scroll] column_width` (sayfada yüzde, dosyada oran) ve
+  `cyclewidth` eylemi. Yerleşim `scroll` değilken `[scroll]` grubu devre dışıdır. `scroll.widths` sayfada yok, dosyadan düzenlenir; kayıtta korunur.
 
 ## Nasıl çalışır
 
@@ -21,6 +24,8 @@
   bulundu ya da sayfa `--page jelwindo` ile istendi.
 - Dosya `toml_edit` ile değiştirilir. Yalnızca değişen değerler yazılır; yorumlar ve tanınmayan anahtarlar kalır. Dosyada
   olmayan ve varsayılana eşit alan eklenmez.
+- Tanınmayan yerleşim listede olduğu gibi görünür. Türü yanlış bir değer satırın altında "Dosyadaki değer geçersiz: ..." diye yazar ve
+  o satır değiştirilmedikçe dosyada durur. Ekranda yuvarlanan sayılar (ör. ölçek 1.3333) dokunulmadıkça yuvarlanmadan kalır.
 - Silinen girdinin **üstündeki** yorum sonraki girdiye (yoksa sonraki bölüme ya da dosya sonuna) taşınır. Silinen satırın
   yanındaki yorum girdiyle birlikte gider.
 - "Kaydet" dosyayı diskten yeniden okur ve değişiklikleri onun üstüne uygular. Aynı liste diskte de değişmişse yazmaz, bildirir.
@@ -72,7 +77,9 @@
 
 ## Testler
 
-- `cargo test`: 24 geçti, 0 kaldı. `cargo build --release`: uyarısız.
+- Gerçek ayarın kopyasıyla her alan tek tek (yalnızca bir satır değişmeli), sonuçlar `--check-config` için dizine yazılır:
+  `TEMA_TEST_CONFIG=kopya.toml TEMA_TEST_OUT=dizin cargo test real_config -- --ignored`
+- `cargo test`: 27 geçti, 0 kaldı, 1 elle çalıştırılan. `cargo build --release`: uyarısız.
 - Kenarlık anahtarı, `scripts/test-env.sh` içinde headless jelwindo'da (1920x1200, ölçek 1.5) çalışan tema ile denendi: 3 → 0 → 3,
   her kayıtta canlı yenileme; döşenen, yüzen ve tam ekran görüntüleri piksel piksel bakıldı. Kalınlık satırı fare ile 0'a indirildi.
 - Sahte `HOME` + `TEMA_NO_EXEC=1` ile `tema --apply nord`: örnek dosyada yalnızca iki renk satırı değişti. Bozuk dosyada çıkış

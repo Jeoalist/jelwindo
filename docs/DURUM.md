@@ -1,18 +1,25 @@
-# Durum (23 Aralık 2026)
+# Durum (24 Aralık 2026)
 
 Önce `MIMARI.md` (sözleşme), sonra bu dosya okunur.
 
 ## Biten crate'ler (subagent raporlarına göre testleri geçiyor)
 sys, wire, backend, render, gpu, config, xkb, layout, ipc; ayrıca `scripts/`, `session/`, `kurulum.md`
-ve [tema](https://github.com/Jeoalist/tema)'daki Jelwindo desteği. `jelpaper` (resim/video duvar kağıdı) da bitti: `jelpaper.md`.
+ve [tema](https://github.com/Jeoalist/tema)'daki Jelwindo desteği. `jelpaper` (resim/video duvar kağıdı) ve `jeshot` (ekran görüntüsü) da bitti: `jelpaper.md`, `jeshot.md`.
 DRM, logind, GPU ve giriş 23 Aralık 2026'da gerçek ekranda iki kez 120 sn çalıştı (`sunucu.md`, "Donanım denemesi").
 
 ## Sunucu
 `crates/jelwindo` derleniyor, testleri geçiyor ve gerçek uygulamalarla headless/iç içe denendi. Sonuçlar, eksikler ve
 denenmeyenler: `sunucu.md`.
 
+Son eklenenler: yana kayan yerleşim (`layout = "scroll"`, `layout.md`), `SUPER+alan+pencere` rakam dizisi (`workspace_then_window`, `config.md`),
+IPC'de çizim sırası ve fiziksel konum (`stackOrder`, `pixelRect`, `ipc.md`).
+
+## Testler
+`scripts/test.sh` her şeyi çalıştırır (`testler.md`). Değişiklikten sonra çıkış kodu 0 olmalı.
+
 ## Sıradaki adım
-SDDM'den jelwindo oturumu açıldı ve kullanılıyor. Bakılacaklar: yeni günlükteki "geç" satırının süre dağılımı (`sunucu.md`, "Geç kareler"), VT'den geri dönüş, touchpad ayarı, nm-applet ve Gemini paneli.
+SDDM'den jelwindo oturumu açıldı ve kullanılıyor. Bakılacaklar: pencere açılırken uzun kareler için günlükteki "işlemcide" süresi (`sunucu.md`, "Geç kareler"), VT'den
+geri dönüş, touchpad ayarı, nm-applet ve Gemini paneli.
 
 ## Sunucunun uyması gereken notlar
 - İstemcinin bağlandığı sürümden yeni olay gönderme (`Message::since`); libwayland istemcisi kapanır.

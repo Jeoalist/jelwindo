@@ -2,9 +2,9 @@
 
 use crate::state::*;
 use crate::{debug, info};
-use jw_config::{Action, Direction, LayoutKind, WorkspaceTarget};
+use jw_config::{Action, Config, Direction, LayoutKind, WorkspaceTarget};
 use jw_ipc::{IpcEvent, WsRef};
-use jw_layout::{Dir, Dwindle, Layout, Master};
+use jw_layout::{Dir, Dwindle, Layout, Master, Scroll};
 
 /// İstemciye en son bildirilen durum; aynısı ikinci kez gönderilmez.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -65,9 +65,16 @@ pub struct Win {
     pub foreign: Vec<(Cid, u32)>,
     pub focus_at: u64,
     pub raised: u64,
+    /// Kaydırmalı düzende elle seçilen genişlik; pencere düzenden çıksa da korunur.
+    pub column: Option<f64>,
 }
 
 impl Win {
+    /// Alan içindeki çizim sırası: döşenenler, tam ekran, yüzenler, sabitlenenler; aynı türde son öne getirilen üstte.
+    pub fn stack_key(&self) -> (u8, u64) {
+        (if self.fs != 0 { 1 } else { 2 * self.floating as u8 + self.pinned as u8 }, self.raised)
+    }
+
     pub fn new(id: Wid, client: Cid, surf: Sid, obj: u32, _xdg: u32) -> Win {
         Win {
             id,
@@ -107,6 +114,7 @@ impl Win {
             foreign: Vec::new(),
             focus_at: 0,
             raised: 0,
+            column: None,
         }
     }
 }
@@ -144,10 +152,11 @@ fn ldir(d: Direction) -> Dir {
     }
 }
 
-fn new_layout(k: LayoutKind) -> Box<dyn Layout> {
-    match k {
+fn new_layout(c: &Config) -> Box<dyn Layout> {
+    match c.general.layout {
         LayoutKind::Dwindle => Box::new(Dwindle::new()),
         LayoutKind::Master => Box::new(Master::new()),
+        LayoutKind::Scroll => Box::new(Scroll::new(c.scroll.column_width)),
     }
 }
 
@@ -188,7 +197,11 @@ impl Server {
             let size = (fit(r.w, o.scale), fit(r.h, o.scale));
             return WinBox { content: Rect::new(r.x, r.y, px(size.0, o.scale), px(size.1, o.scale)), border: 0, size };
         }
-        let outer = local(w.rect);
+        let mut outer = local(w.rect);
+        if self.scrolls(w) {
+            // Kenarları yuvarlamak boyu konuma bağlardı: şerit her kaydığında istemci 1 piksel yeniden boyutlanırdı.
+            outer.w = (w.rect.w as f64 * o.scale).floor() as i32;
+        }
         // Döşemeye sığmayan kenarlık incelir: komşuya ya da ekran dışına taşmaz.
         let room = (outer.w.min(outer.h) - px(1, o.scale)).max(0) / 2;
         let b = if w.floating { b } else { b.min(room) };
@@ -216,8 +229,19 @@ impl Server {
         self.outs.iter().any(|o| o.ws == id || o.special == Some(id))
     }
 
-    /// Pencere şu an ekranda mı (tam ekranın arkasındakiler değil).
+    /// Yeri kaydırmalı şeritte olan pencere mi (yüzen ve tam ekran olanlar değil).
+    pub fn scrolls(&self, w: &Win) -> bool {
+        self.cfg.general.layout == LayoutKind::Scroll && !w.floating && w.fs == 0
+    }
+
+    /// Pencerenin bir parçası şu an ekranda mı.
     pub fn win_visible(&self, w: &Win) -> bool {
+        self.win_shown(w)
+            && (!self.scrolls(w) || self.win_out(w).is_none_or(|o| !w.rect.intersect(&o.usable).is_empty()))
+    }
+
+    /// Alanı açık ve tam ekranın arkasında değil; şeritte görünümün dışına kaymış olabilir.
+    pub fn win_shown(&self, w: &Win) -> bool {
         w.mapped
             && self.ws_visible(w.ws)
             && self.wss.get(&w.ws).and_then(|s| s.fullscreen).is_none_or(|f| {
@@ -236,7 +260,7 @@ impl Server {
         }
         let out = self.focused_out;
         let home = self.out(out).map(|o| o.info.name.clone()).unwrap_or_default();
-        let layout = new_layout(self.cfg.general.layout);
+        let layout = new_layout(&self.cfg);
         let name = name.unwrap_or_else(|| id.to_string());
         self.wss.insert(id, Workspace { id, name, out, home, layout, fullscreen: None });
     }
@@ -246,18 +270,87 @@ impl Server {
         let areas: Vec<(i32, Rect)> =
             self.wss.values().map(|w| (w.id, self.out(w.out).map_or(Rect::default(), |o| o.usable))).collect();
         for (id, area) in areas {
+            let fresh = new_layout(&self.cfg);
             let Some(w) = self.wss.get_mut(&id) else { continue };
-            let old = w.layout.windows();
-            w.layout = new_layout(kind);
+            let before = std::mem::replace(&mut w.layout, fresh);
+            let old = before.windows();
             let mut last = None;
             // Master'da yeni pencere ana olur; sıra korunsun diye tersten eklenir.
             let order: Vec<u64> = if kind == LayoutKind::Master { old.into_iter().rev().collect() } else { old };
             for win in order {
                 w.layout.insert(win, last, lrect(area));
                 last = Some(win);
+                if let Some(k) = self.wins.get_mut(&win) {
+                    k.column = before.width(win).or(k.column);
+                    w.layout.set_width(win, k.column);
+                }
+            }
+            let recent = self.split_target(id);
+            if let Some(w) = self.wss.get_mut(&id) {
+                w.layout.reveal(recent);
             }
         }
         self.dirty_layout = true;
+    }
+
+    fn tile(&mut self, ws: i32, wid: Wid, target: Option<Wid>, area: Rect) {
+        if let Some(s) = self.wss.get_mut(&ws) {
+            s.layout.insert(wid, target, lrect(area));
+            s.layout.set_width(wid, self.wins.get(&wid).and_then(|w| w.column));
+        }
+    }
+
+    fn untile(&mut self, ws: i32, wid: Wid) {
+        let Some(s) = self.wss.get_mut(&ws) else { return };
+        if let (Some(k), Some(w)) = (s.layout.width(wid), self.wins.get_mut(&wid)) {
+            w.column = Some(k);
+        }
+        s.layout.remove(wid);
+    }
+
+    /// Şeridi, pencere bütünüyle görünecek kadar kaydırır.
+    pub fn reveal(&mut self, wid: Wid) {
+        let Some(w) = self.wins.get(&wid).filter(|w| w.mapped && !w.floating) else { return };
+        if let Some(s) = self.wss.get_mut(&w.ws) {
+            self.dirty_layout |= s.layout.reveal(Some(wid));
+        }
+    }
+
+    /// Kapanan ya da taşınan sütunun yerine odaklanacak komşusu: son kullanılanı.
+    fn strip_neighbor(&self, wid: Wid) -> Option<Wid> {
+        let w = self.wins.get(&wid).filter(|w| !w.floating && self.cfg.general.layout == LayoutKind::Scroll)?;
+        let (l, area) = (&self.wss.get(&w.ws)?.layout, lrect(self.win_out(w)?.usable));
+        let near = [Dir::Left, Dir::Right].into_iter().filter_map(|d| self.wins.get(&l.neighbor(wid, d, area)?));
+        near.max_by_key(|w| w.focus_at).map(|w| w.id)
+    }
+
+    /// `next` görünür bir alandaysa odağı ona, değilse son kullanılana verir.
+    fn focus_after(&mut self, next: Option<Wid>) {
+        match next.filter(|n| self.wins.get(n).is_some_and(|w| self.win_shown(w) && w.ws == self.current_ws())) {
+            Some(n) => self.focus_window(Some(n)),
+            None => self.focus_best(),
+        }
+    }
+
+    pub fn cycle_width(&mut self, wid: Wid) {
+        let Some(w) = self.wins.get(&wid).filter(|w| self.scrolls(w)) else { return };
+        if self.wss.get_mut(&w.ws).is_some_and(|s| s.layout.cycle_width(wid, &self.cfg.scroll.widths)) {
+            self.reveal(wid);
+            self.dirty_layout = true;
+        }
+    }
+
+    /// `SUPER+alan+n`'deki sıra: döşenenler soldan sağa (sonra yukarıdan aşağı), ardından yüzenler aynı kuralla.
+    pub fn windows_in_order(&self, ws: i32) -> Vec<Wid> {
+        let Some(s) = self.wss.get(&ws) else { return Vec::new() };
+        let area = self.out(s.out).map_or(Rect::default(), |o| o.usable);
+        let g = &self.cfg.general;
+        // Bekleyen yerleşim olabilir; sıra pencerelerin eski yerine değil düzene göredir.
+        let mut v: Vec<(bool, i32, i32, Wid)> =
+            s.layout.arrange(lrect(area), g.gaps_in, g.gaps_out).into_iter().map(|(w, r)| (false, r.x, r.y, w)).collect();
+        v.extend(self.wins.values().filter(|w| w.mapped && w.ws == ws && w.floating).map(|w| (true, w.rect.x, w.rect.y, w.id)));
+        v.sort_unstable();
+        v.into_iter().map(|w| w.3).collect()
     }
 
     // ---- yerleşim ----
@@ -271,10 +364,18 @@ impl Server {
                 rects.extend(ws.layout.arrange(lrect(o.usable), g.0, g.1));
             }
         }
+        let mut slid = Vec::new();
         for (id, r) in rects {
             if let Some(w) = self.wins.get_mut(&id) {
+                if w.rect.x != r.x {
+                    slid.push(w.surf);
+                }
                 w.rect = from_l(r);
             }
+        }
+        if self.cfg.general.layout == LayoutKind::Scroll {
+            // Açık menü ve ipuçları, sütunla birlikte ekran dışına taşınmasın.
+            slid.into_iter().for_each(|s| self.dismiss_children(s));
         }
         let ids: Vec<Wid> = self.wins.values().filter(|w| w.mapped).map(|w| w.id).collect();
         for id in ids {
@@ -303,7 +404,8 @@ impl Server {
             maximized: w.fs == 1,
             tiled: w.fs == 0,
             resizing: w.resizing.is_some(),
-            suspended: !visible,
+            // Odaktaki sütun şu an dışarıda olsa bile birazdan görünecek.
+            suspended: !visible && self.active != Some(wid),
             bounds: (o.usable.w, o.usable.h),
         };
         let (old, fixed) = (w.sent.as_ref().map(|c| (c.w, c.h)), w.floating && w.fs == 0);
@@ -370,6 +472,7 @@ impl Server {
         {
             // Ekle + çıkar düzeni aynen geri verir (jw-layout sözleşmesi).
             l.insert(wid, target, lrect(area));
+            l.set_width(wid, self.wins.get(&wid).and_then(|w| w.column));
             rect = l.arrange(lrect(area), g.0, g.1).iter().find(|r| r.0 == wid).map_or(area, |r| from_l(r.1));
             l.remove(wid);
         }
@@ -427,10 +530,11 @@ impl Server {
         if w.floating {
             w.rect = center(anchor, (geo.w + 2 * bs, geo.h + 2 * bs), area);
             w.float_rect = Some(w.rect);
-        } else if let Some(s) = self.wss.get_mut(&ws) {
-            s.layout.insert(wid, target, lrect(area));
         }
         let (class, title, floating) = (w.app_id.clone(), w.title.clone(), w.floating);
+        if !floating {
+            self.tile(ws, wid, target, area);
+        }
         info!("pencere açıldı: {wid:#x} '{class}' alan {ws}{}", if floating { ", yüzen" } else { "" });
         self.set_tree_output(sid, Some(oid));
         let wname = self.wss.get(&ws).map(|w| w.name.clone()).unwrap_or_default();
@@ -450,6 +554,7 @@ impl Server {
     }
 
     pub fn unmap_window(&mut self, wid: Wid) {
+        let next = self.strip_neighbor(wid);
         let Some(w) = self.wins.get_mut(&wid) else { return };
         w.mapped = false;
         w.fs = 0;
@@ -457,8 +562,8 @@ impl Server {
         let (ws, sid) = (w.ws, w.surf);
         info!("pencere kapandı: {wid:#x} '{}'", w.app_id);
         self.dismiss_children(sid);
+        self.untile(ws, wid);
         if let Some(s) = self.wss.get_mut(&ws) {
-            s.layout.remove(wid);
             if s.fullscreen == Some(wid) {
                 s.fullscreen = None;
                 self.ipc_events.push(IpcEvent::Fullscreen(false));
@@ -473,7 +578,7 @@ impl Server {
         self.dirty_layout = true;
         if self.active == Some(wid) {
             self.active = None;
-            self.focus_best();
+            self.focus_after(next);
         }
     }
 
@@ -515,6 +620,22 @@ impl Server {
     // ---- odak ----
 
     pub fn focus_window(&mut self, wid: Option<Wid>) {
+        self.focus_only(wid);
+        if let Some(w) = wid {
+            self.reveal(w);
+        }
+    }
+
+    /// Fareyle odak: şerit yerinde kalır, yoksa sütunlar işaretçinin altından kayardı.
+    pub fn focus_still(&mut self, wid: Wid) {
+        self.focus_only(Some(wid));
+        // Bekleyen bir kaydırma varsa ona dokunulmaz.
+        if !self.dirty_layout && let Some(s) = self.wins.get(&wid).and_then(|w| self.wss.get_mut(&w.ws)) {
+            s.layout.reveal(None);
+        }
+    }
+
+    fn focus_only(&mut self, wid: Option<Wid>) {
         let wid = wid.filter(|w| self.wins.get(w).is_some_and(|w| w.mapped));
         if let Some(w) = wid {
             self.focus_seq += 1;
@@ -559,10 +680,14 @@ impl Server {
 
     /// Görünen alanda en son odaklanan pencereye döner.
     pub fn focus_best(&mut self) {
-        let ws = self.current_ws();
-        let best = self.wins.values().filter(|w| w.ws == ws && self.win_visible(w)).max_by_key(|w| w.focus_at);
-        let best = best.map(|w| w.id);
+        let best = self.best_window();
         self.focus_window(best);
+    }
+
+    pub fn best_window(&self) -> Option<Wid> {
+        let ws = self.current_ws();
+        let best = self.wins.values().filter(|w| w.ws == ws && self.win_shown(w)).max_by_key(|w| w.focus_at);
+        best.map(|w| w.id)
     }
 
     pub fn focus_output(&mut self, id: u32) {
@@ -597,22 +722,42 @@ impl Server {
         if !self.ws_visible(ws) {
             self.show_ws(ws);
         }
-        if let Some(f) = self.wss.get(&ws).and_then(|w| w.fullscreen).filter(|f| *f != wid)
-            && self.wins.get(&wid).is_some_and(|w| !w.floating)
-        {
-            self.set_fullscreen(f, 0);
-        }
+        self.uncover(wid);
         self.focus_window(Some(wid));
         self.raise(wid);
     }
 
+    /// Döşenen pencere tam ekranın arkasında kalacaksa tam ekran kapanır; yüzen onun üstünde görünür.
+    fn uncover(&mut self, wid: Wid) {
+        let Some(w) = self.wins.get(&wid).filter(|w| !w.floating) else { return };
+        if let Some(f) = self.wss.get(&w.ws).and_then(|s| s.fullscreen).filter(|f| *f != wid) {
+            self.set_fullscreen(f, 0);
+        }
+    }
+
     pub fn focus_dir(&mut self, d: Direction) {
+        let strip = self.active.and_then(|a| self.wins.get(&a)).filter(|w| self.scrolls(w));
+        if let Some(w) = strip.filter(|_| matches!(d, Direction::Left | Direction::Right)) {
+            // Görünümün dışındaki komşu, yandaki ekranın penceresiyle karışmasın diye şeride bakılır.
+            let area = self.win_out(w).map_or(Rect::default(), |o| o.usable);
+            let next = self.wss.get(&w.ws).and_then(|s| s.layout.neighbor(w.id, ldir(d), lrect(area)));
+            if next.is_some() {
+                self.focus_window(next);
+            } else if let Some(o) = self.output_in(d) {
+                self.focus_output(o);
+                self.active_none_then_best();
+            }
+            return;
+        }
         let list: Vec<(u64, jw_layout::Rect)> = self
             .wins
             .values()
             .filter(|w| self.win_visible(w))
             .filter(|w| self.win_out(w).is_none_or(|o| o.special.is_none_or(|s| w.ws == s)))
-            .map(|w| (w.id, lrect(w.rect)))
+            .map(|w| match self.win_out(w).filter(|_| self.scrolls(w)) {
+                Some(o) => (w.id, lrect(w.rect.intersect(&o.usable))),
+                None => (w.id, lrect(w.rect)),
+            })
             .collect();
         if let Some(n) = self.active.and_then(|a| jw_layout::neighbor(&list, a, ldir(d))) {
             self.focus_window(Some(n));
@@ -658,6 +803,7 @@ impl Server {
         if let Some(n) = s.layout.neighbor(wid, ldir(d), lrect(area)) {
             s.layout.swap(wid, n);
             self.dirty_layout = true;
+            self.reveal(wid);
         } else if let Some(o) = self.output_in(d).and_then(|o| self.out(o)).map(|o| o.ws) {
             self.move_to_ws(wid, o, true);
         }
@@ -765,25 +911,25 @@ impl Server {
         self.show_ws(id);
     }
 
-    /// `follow`: hedef alan görünür olur ve pencere odakta kalır.
+    /// `follow`: hedef alan görünür olur ve pencere odakta kalır. Değilse odak bulunduğu alanda kalır; hedef başka ekranda
+    /// açık olsa bile oradaki görünüm ve odak değişmez.
     pub fn move_to_ws(&mut self, wid: Wid, id: i32, follow: bool) {
         let Some(old) = self.wins.get(&wid).filter(|w| w.mapped && w.ws != id).map(|w| w.ws) else { return };
         self.ensure_ws(id, None);
         let target = self.split_target(id);
+        let next = self.strip_neighbor(wid);
         let was_fs = self.wins.get(&wid).map_or(0, |w| w.fs);
         self.set_fullscreen(wid, 0);
         let area = |s: &Server, ws: i32| s.wss.get(&ws).and_then(|w| s.out(w.out)).map_or(Rect::default(), |o| o.usable);
         let (from, to) = (area(self, old), area(self, id));
-        if let Some(s) = self.wss.get_mut(&old) {
-            s.layout.remove(wid);
-        }
+        self.untile(old, wid);
         let Some(w) = self.wins.get_mut(&wid) else { return };
         w.ws = id;
         if w.floating {
             w.rect = w.rect.translate(to.x - from.x, to.y - from.y);
             w.float_rect = Some(w.rect);
-        } else if let Some(s) = self.wss.get_mut(&id) {
-            s.layout.insert(wid, target, lrect(to));
+        } else {
+            self.tile(id, wid, target, to);
         }
         let ws = self.ws_ref(id);
         self.ipc_events.push(IpcEvent::MoveWindow { addr: wid, ws });
@@ -795,13 +941,10 @@ impl Server {
             if !self.ws_visible(id) {
                 self.show_ws(id);
             }
+            self.uncover(wid);
             self.focus_window(Some(wid));
-        } else if self.active == Some(wid) && !self.ws_visible(id) {
-            self.active = None;
-            self.focus_best();
-            if self.active.is_none() {
-                self.active_event();
-            }
+        } else if self.active == Some(wid) {
+            self.focus_after(next);
         }
     }
 
@@ -828,6 +971,9 @@ impl Server {
         self.ipc_events.push(IpcEvent::Fullscreen(mode != 0));
         self.foreign_state(wid);
         self.dirty_layout = true;
+        if self.active == Some(wid) {
+            self.reveal(wid);
+        }
     }
 
     pub fn toggle_float(&mut self, wid: Wid) {
@@ -843,8 +989,9 @@ impl Server {
         w.floating = !floating;
         if floating {
             w.pinned = false;
-            if let Some(s) = self.wss.get_mut(&ws) {
-                s.layout.insert(wid, target, lrect(area));
+            self.tile(ws, wid, target, area);
+            if self.active == Some(wid) {
+                self.reveal(wid);
             }
         } else {
             let r = w.float_rect.unwrap_or_else(|| center(area, (area.w * 2 / 3, area.h * 2 / 3), area));
@@ -852,9 +999,7 @@ impl Server {
             w.rect = r;
             w.want = ((r.w - 2 * b).max(1), (r.h - 2 * b).max(1));
             // İstemci yeni boyutla commit edene dek eski içerik yeni köşede görünür.
-            if let Some(s) = self.wss.get_mut(&ws) {
-                s.layout.remove(wid);
-            }
+            self.untile(ws, wid);
         }
         self.raise(wid);
         self.ipc_events.push(IpcEvent::ChangeFloating { addr: wid, floating: !floating });
@@ -879,6 +1024,9 @@ impl Server {
             self.update_conf(wid, false);
         } else if self.wss.get_mut(&ws).is_some_and(|s| s.layout.resize(wid, dx, dy, lrect(area))) {
             self.dirty_layout = true;
+            if self.active == Some(wid) {
+                self.reveal(wid);
+            }
         }
     }
 
@@ -967,6 +1115,7 @@ impl Server {
             | Action::Float
             | Action::Fullscreen
             | Action::ToggleSplit
+            | Action::CycleWidth
             | Action::Pseudo
             | Action::MoveToWorkspace(_)
             | Action::MoveToSpecial(_) => {
@@ -986,6 +1135,7 @@ impl Server {
                 self.set_fullscreen(wid, if on { 0 } else { 2 });
             }
             Action::ToggleSplit => self.toggle_split(wid),
+            Action::CycleWidth => self.cycle_width(wid),
             Action::Pseudo => self.toggle_pseudo(wid),
             Action::MoveToWorkspace(t) => {
                 let id = self.resolve_ws(*t);

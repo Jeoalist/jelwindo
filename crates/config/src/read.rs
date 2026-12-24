@@ -3,6 +3,9 @@
 use crate::toml::{Item, Table, Value};
 use crate::{Action, Bind, Color, Config, LayoutKind, Mode, Output, Pattern, Position, Rule, Trigger, TriggerKey, Warning};
 
+/// Sütun genişliğinin sınırları.
+const WIDTH: (f64, f64) = (0.1, 1.0);
+
 pub(crate) fn read(doc: Table, home: &str) -> (Config, Vec<Warning>) {
     let mut c = Config::default();
     let mut w = Vec::new();
@@ -16,11 +19,18 @@ pub(crate) fn read(doc: Table, home: &str) -> (Config, Vec<Warning>) {
         s.parsed("layout", &mut g.layout, &mut w, |v| match v {
             "dwindle" => Ok(LayoutKind::Dwindle),
             "master" => Ok(LayoutKind::Master),
-            _ => Err("dwindle veya master beklenir".into()),
+            "scroll" => Ok(LayoutKind::Scroll),
+            _ => Err("dwindle, master veya scroll beklenir".into()),
         });
         s.int("workspaces", 1, 100, &mut g.workspaces, &mut w);
         s.bool("focus_follows_mouse", &mut g.focus_follows_mouse, &mut w);
+        s.bool("workspace_then_window", &mut g.workspace_then_window, &mut w);
         s.parsed("background", &mut g.background, &mut w, color);
+        s.finish(&mut w);
+    }
+    if let Some(mut s) = root.table("scroll", &mut w) {
+        s.float("column_width", WIDTH.0, WIDTH.1, &mut c.scroll.column_width, &mut w);
+        s.widths(&mut c.scroll.widths, &mut w);
         s.finish(&mut w);
     }
     if let Some(mut s) = root.table("colors", &mut w) {
@@ -334,6 +344,30 @@ impl Section {
         *out = v.clamp(min, max);
         if *out != v {
             warn(w, item.line, format!("{}: {v} aralık dışında ({min}..{max}), {out} kullanılıyor", self.path(key)));
+        }
+    }
+
+    /// `widths`: hatalı öğe atlanır; geriye hiç kalmazsa varsayılan durur.
+    fn widths(&mut self, out: &mut Vec<f64>, w: &mut Vec<Warning>) {
+        let Some(item) = self.take("widths") else { return };
+        let Value::Array(items) = item.value else { return self.type_warning("widths", "dizi", &item, w) };
+        let mut list = Vec::new();
+        for i in items {
+            let v = match i.value {
+                Value::Float(v) => v,
+                Value::Int(v) => v as f64,
+                _ => f64::NAN,
+            };
+            if (WIDTH.0..=WIDTH.1).contains(&v) {
+                list.push(v);
+            } else {
+                warn(w, i.line, format!("{}: {}..{} arasında sayı beklenir, atlandı", self.path("widths"), WIDTH.0, WIDTH.1));
+            }
+        }
+        if list.is_empty() {
+            warn(w, item.line, format!("{}: geçerli genişlik yok, varsayılan kullanılıyor", self.path("widths")));
+        } else {
+            *out = list;
         }
     }
 

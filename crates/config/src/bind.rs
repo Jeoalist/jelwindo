@@ -129,6 +129,8 @@ pub enum Action {
     Float,
     Fullscreen,
     ToggleSplit,
+    /// Kaydırmalı düzende sütunu `scroll.widths`'teki sıradaki genişliğe getirir.
+    CycleWidth,
     Focus(Direction),
     MoveWindow(Direction),
     Workspace(WorkspaceTarget),
@@ -167,6 +169,7 @@ impl Action {
             "float" => Action::Float,
             "fullscreen" => Action::Fullscreen,
             "togglesplit" => Action::ToggleSplit,
+            "cyclewidth" => Action::CycleWidth,
             "movemouse" => Action::MoveMouse,
             "resizemouse" => Action::ResizeMouse,
             "reload" => Action::Reload,

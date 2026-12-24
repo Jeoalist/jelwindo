@@ -29,6 +29,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "jeshot"
+version = "0.1.0"
+dependencies = [
+ "jw-render",
+ "jw-sys",
+ "jw-wire",
+]
+
+[[package]]
 name = "jw-backend"
 version = "0.1.0"
 dependencies = [

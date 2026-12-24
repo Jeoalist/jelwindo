@@ -283,7 +283,7 @@ fn config_reload_and_malformed_config() {
     s.wait("yeni boşluklar", || s.rect("a") == Some(want) && s.settled(&c, w, "a"));
     s.wait_pixel(41, 300, 0xff8000, "yeni kenarlık rengi");
     s.write_config("[general\ngaps_out = = 3\n");
-    s.idle(400);
+    s.wait("bozuk ayar okunsun", || s.log().contains("ayar yenilenmedi, eskisi sürüyor"));
     s.assert_alive();
     assert_eq!(s.rect("a"), Some(want), "bozuk ayar eskisini değiştirmemeli");
     s.wait_pixel(41, 300, 0xff8000, "eski renk korunur");
@@ -298,10 +298,10 @@ fn border_zero_and_back_live() {
     let c = s.client();
     let general = |b: i32| format!("gaps_in = {GAP_IN}\ngaps_out = {GAP_OUT}\nborder_size = {b}\nfocus_follows_mouse = false");
     let w = s.window(&c, "a", 0xff0000);
-    s.window(&c, "b", 0xffff00);
+    let wb = s.window(&c, "b", 0xffff00);
     s.ok("dispatch togglefloating");
     s.wait("b yüzsün", || s.info("b").is_some_and(|i| i.get("floating").truthy()));
-    s.idle(100);
+    s.wait("b son boyutunda", || s.settled(&c, wb, "b"));
     let float_size = s.rect("b").map(|r| (r.2, r.3)).unwrap();
     for b in [0, 3, 0, BORDER] {
         s.write_config(&config(&general(b), ""));
@@ -314,8 +314,7 @@ fn border_zero_and_back_live() {
         s.ok("dispatch movewindow r");
         s.ok("dispatch movewindow d");
         let want = (W - e - float_size.0, H - e - float_size.1, float_size.0, float_size.1);
-        s.idle(50);
-        assert_eq!(s.rect("b"), Some(want), "yüzen pencere, border_size = {b}");
+        s.wait(&format!("yüzen pencere, border_size = {b}"), || s.rect("b") == Some(want));
         s.wait_pixel(W - e - 1, H - e - 1, 0xffff00, "yüzen içerik köşesi");
         s.wait_pixel(want.0 - 1, want.1 + 50, if b == 0 { 0xff0000 } else { ACTIVE }, "yüzenin hemen dışı");
     }

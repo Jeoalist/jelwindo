@@ -19,7 +19,7 @@ const MAX_REQUEST: usize = 64 << 10;
 const MAX_EVENT_QUEUE: usize = 256 << 10;
 const MAX_CLIENTS: usize = 64;
 /// Bağlantının toplam ömrü: istek + yanıtın okunması.
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 5000 });
 /// Hyprland olay satırını 1024 bayta keser.
 const MAX_EVENT: usize = 1024;
 

@@ -100,7 +100,7 @@ GLES2 sürücüsü (yalnızca GLES3 özellikleri kapatılarak), gerçek istemci/
 
 ### Başarım
 
-`cargo run -p jw-gpu --release --example bench -- /dev/dri/renderD129 1000` (NVIDIA: `renderD128 300`). 1920x1200, kare başına ms;
+`cargo run -p jw-gpu --release --example gpu_bench -- /dev/dri/renderD129 1000` (NVIDIA: `renderD128 300`). 1920x1200, kare başına ms;
 çit işaretlenene dek beklenir. Ölçüm sırasında masaüstü oturumu açıktı.
 
 | Senaryo | Intel ortanca | Intel %99 | NVIDIA ortanca | CPU (jw-render) ortanca |

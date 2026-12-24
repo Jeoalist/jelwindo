@@ -18,7 +18,7 @@ pub use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
 pub use event::{Epoll, Event, Inotify, SignalFd, Timer, signal};
 pub use gpu::{Dmabuf, DmabufPlane, Lib, dlopen};
 pub use mem::{Mmap, ShmMap, install_sigbus_handler, memfd};
-pub use process::{raise_nofile_limit, spawn_shell};
+pub use process::{raise_nofile_limit, setsid, spawn_shell};
 pub use socket::{MAX_FDS_PER_MSG, peer_cred, recv_fds, send_fds};
 
 use std::io;
@@ -140,14 +140,33 @@ pub fn fence_time(fd: RawFd) -> Option<u64> {
 
 /// CLOCK_MONOTONIC, nanosaniye.
 pub fn now_ns() -> u64 {
+    clock(ffi::CLOCK_MONOTONIC)
+}
+
+/// Çağıran iş parçacığının işlemcide geçirdiği süre, nanosaniye; beklemeler ve sırasını kaybettiği zaman sayılmaz.
+pub fn cpu_ns() -> u64 {
+    clock(ffi::CLOCK_THREAD_CPUTIME_ID)
+}
+
+fn clock(id: i32) -> u64 {
     let mut ts = ffi::Timespec { sec: 0, nsec: 0 };
-    unsafe { ffi::clock_gettime(ffi::CLOCK_MONOTONIC, &mut ts) };
+    unsafe { ffi::clock_gettime(id, &mut ts) };
     ts.sec as u64 * 1_000_000_000 + ts.nsec as u64
 }
 
 /// CLOCK_MONOTONIC, milisaniye; Wayland olay zamanları gibi 32 bitte sarar.
 pub fn now_ms() -> u32 {
     (now_ns() / 1_000_000) as u32
+}
+
+/// Unix zamanının (saniye) yerel saat dilimindeki karşılığı: yıl, ay, gün, saat, dakika, saniye.
+pub fn local_time(unix: i64) -> io::Result<[i32; 6]> {
+    const { assert!(size_of::<ffi::Tm>() == 56) };
+    let mut t = ffi::Tm::default();
+    if unsafe { ffi::localtime_r(&unix, &mut t) }.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    Ok([t.year + 1900, t.mon + 1, t.mday, t.hour, t.min, t.sec])
 }
 
 // ---- fd yardımcıları ----

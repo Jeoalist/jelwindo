@@ -85,6 +85,7 @@ fn classic_and_lua_agree() {
         ("togglespecialworkspace magic", "hl.dsp.workspace.toggle_special(\"magic\")", Dispatch::ToggleSpecial("magic".into())),
         ("movefocus l", "hl.dsp.focus({ direction = \"left\" })", Dispatch::MoveFocus(Dir::Left)),
         ("togglesplit", "hl.dsp.layout(\"togglesplit\")", Dispatch::ToggleSplit),
+        ("layoutmsg cyclewidth", "hl.dsp.layout(\"colresize +conf\")", Dispatch::CycleWidth),
         (
             "resizeactive exact 50% 300",
             "hl.dsp.window.resize({ x = 640, y = 300, relative = false })",
@@ -267,7 +268,7 @@ fn hostile_clients_are_bounded() {
     c.read_to_string(&mut s).unwrap();
     assert_eq!(s, "jelwindo");
     // Süre dolunca hepsi kapanır; zamanlayıcı fd'yi uyandırır.
-    std::thread::sleep(Duration::from_millis(5100));
+    std::thread::sleep(crate::server::REQUEST_TIMEOUT + Duration::from_millis(50));
     r.pump();
     assert_eq!(r.ipc.peer_count(), 0);
     drop(idle);

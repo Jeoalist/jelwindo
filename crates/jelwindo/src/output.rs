@@ -62,6 +62,8 @@ pub struct Timing {
     pub client: u64,
     /// Bizim GPU işimiz bitti.
     pub ready: u64,
+    /// Çizim başlarken iş parçacığının işlemci süresi; `drawn` çağrısından sonra çizimin işlemcide geçen kısmı.
+    pub busy: u64,
 }
 
 /// Bir grup karenin süre toplamları: bekleme, çizim (CPU), istemci GPU'su, bizim GPU, hazırdan ekrana.
@@ -111,6 +113,8 @@ pub struct FrameStats {
     new_worst: u64,
     /// En uzun çizim ve arka uca verme.
     cpu: u64,
+    /// En uzun çizimin işlemcide geçen kısmı: çok kısaysa süreyi biz değil sırada bekleme ya da sürücü harcadı.
+    busy: u64,
     hand: u64,
 }
 
@@ -132,16 +136,22 @@ impl FrameStats {
             0 => now,
             q => q,
         };
-        self.now = Timing { queued, started: now, ..Timing::default() };
+        self.now = Timing { queued, started: now, busy: jw_sys::cpu_ns(), ..Timing::default() };
         self.fence = None;
         self.clients.clear();
     }
 
+    /// Çizim komutları verildi.
+    pub fn drawn(&mut self) {
+        self.now.submitted = jw_sys::now_ns();
+        self.now.busy = jw_sys::cpu_ns().saturating_sub(self.now.busy);
+    }
+
     pub fn handed(&mut self) {
-        self.now.handed = jw_sys::now_ns();
         if self.now.submitted == 0 {
-            self.now.submitted = self.now.handed;
+            self.drawn();
         }
+        self.now.handed = jw_sys::now_ns();
     }
 
     /// Kare ekrana çıktı: çitlerin zamanlarını topla.
@@ -165,7 +175,9 @@ impl FrameStats {
         self.frames += 1;
         self.scanout += scanout as u64;
         self.worst = self.worst.max(took);
-        self.cpu = self.cpu.max(cpu);
+        if cpu >= self.cpu {
+            (self.cpu, self.busy) = (cpu, t.busy);
+        }
         self.hand = self.hand.max(t.handed.saturating_sub(t.submitted));
         self.all.add(parts);
         self.ever.add(parts);
@@ -190,7 +202,7 @@ impl FrameStats {
         let s = format!(
             "{} karenin {} tanesi geç ({} kaçan, {} hazırken kaçan; {} dinlenmeden sonra, en çok {:.1} ms önce hazır), \
              en uzunu {:.1} ms; ort. ms \
-             bekleme/çizim/istemci GPU/GPU/ekran: geç {}, tümü {}; en uzun çizim {:.1}, gönderim {:.1} ms",
+             bekleme/çizim/istemci GPU/GPU/ekran: geç {}, tümü {}; en uzun çizim {:.1} (işlemcide {:.1}), gönderim {:.1} ms",
             self.all.n,
             self.slow.n,
             self.new_missed,
@@ -201,12 +213,13 @@ impl FrameStats {
             self.slow.text(),
             self.all.text(),
             self.cpu as f64 / 1e6,
+            self.busy as f64 / 1e6,
             self.hand as f64 / 1e6
         );
         self.since = time;
         (self.all, self.slow) = Default::default();
         (self.rested, self.margin) = (0, 0);
-        (self.new_missed, self.idle_miss, self.new_worst, self.cpu, self.hand) = (0, 0, 0, 0, 0);
+        (self.new_missed, self.idle_miss, self.new_worst, self.cpu, self.busy, self.hand) = (0, 0, 0, 0, 0, 0);
         Some(s)
     }
 
@@ -513,12 +526,13 @@ mod tests {
         // Ekrana çıkıştan geriye: başlangıç, gönderim, istemci, hazır.
         let mut show = |at: u64, b: [u64; 4]| {
             let [started, submitted, client, ready] = b.map(|x| (at - x) * MS);
-            s.shown(at * MS, 10 * MS, false, Timing { queued: started, started, submitted, handed: submitted, client, ready })
+            s.shown(at * MS, 10 * MS, false, Timing { queued: started, started, submitted, handed: submitted, client, ready, busy: MS / 5 })
         };
         assert_eq!(show(100_000, [9, 8, 7, 5]), None, "yetişti");
         let line = show(200_000, [16, 15, 12, 8]).unwrap();
         assert!(line.starts_with("2 karenin 1 tanesi geç (0 kaçan, 0 hazırken kaçan; 0 dinlenmeden sonra, en çok 0.0 ms önce hazır), en uzunu 16.0 ms"), "{line}");
         assert!(line.contains("geç 0.0/1.0/3.0/4.0/8.0, tümü 0.0/1.0/2.0/3.0/6.5"), "{line}");
+        assert!(line.ends_with("en uzun çizim 1.0 (işlemcide 0.2), gönderim 0.0 ms"), "{line}");
         // Tam dönemi vardı ve vblank'ten 7 ms önce hazırdı: kusur ekran tarafında.
         assert_eq!(show(200_100, [20, 19, 0, 17]), None, "dakika dolmadı");
         assert_eq!(show(200_110, [20, 19, 0, 15]), None, "arka arkaya");

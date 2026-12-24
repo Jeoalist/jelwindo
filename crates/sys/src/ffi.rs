@@ -10,6 +10,7 @@ pub const F_SETFL: i32 = 4;
 pub const F_ADD_SEALS: i32 = 1033;
 pub const F_SEAL_ALL: i32 = 0xf; // SEAL | SHRINK | GROW | WRITE
 pub const CLOCK_MONOTONIC: i32 = 1;
+pub const CLOCK_THREAD_CPUTIME_ID: i32 = 3;
 
 pub const EPOLLIN: u32 = 1;
 pub const EPOLLOUT: u32 = 4;
@@ -74,6 +75,22 @@ pub struct Rlimit {
 pub struct EpollEvent {
     pub events: u32,
     pub data: u64,
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct Tm {
+    pub sec: i32,
+    pub min: i32,
+    pub hour: i32,
+    pub mday: i32,
+    pub mon: i32,
+    pub year: i32,
+    pub wday: i32,
+    pub yday: i32,
+    pub isdst: i32,
+    pub gmtoff: i64,
+    pub zone: usize,
 }
 
 #[repr(C)]
@@ -194,6 +211,7 @@ unsafe extern "C" {
 
     pub fn fork() -> i32;
     pub fn setsid() -> i32;
+    pub fn localtime_r(t: *const i64, tm: *mut Tm) -> *mut Tm;
     pub fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
     pub fn execve(path: *const c_char, argv: *const *const c_char, envp: *const *const c_char) -> i32;
     pub fn _exit(code: i32) -> !;

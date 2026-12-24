@@ -118,7 +118,7 @@ Hepsi `scripts/test-env.sh` içinde, headless jelwindo ile; aksi yazmıyorsa hem
 
 ## Eksikler
 
-- Gerçek ekranda (DRM) ve Hyprland'de denenmedi. Hyprland örtülü katmana kare göndermeyi sürdürürse video orada tam ekranda duraklamaz.
+- Hyprland'de denenmedi. Hyprland örtülü katmana kare göndermeyi sürdürürse video orada tam ekranda duraklamaz.
 - Pilde duraklama yalnızca birim testiyle sınandı; makine deneme sırasında prizdeydi.
 - GPU sıfırlanınca yeniden açma yolu yazıldı, denenmedi.
 - CPU yolunda saydam resimlerin zemini `background` değil siyahtır.

@@ -57,6 +57,15 @@ impl Color {
 pub enum LayoutKind {
     Dwindle,
     Master,
+    Scroll,
+}
+
+/// `layout = "scroll"` ayarları; genişlikler kullanılabilir alana orandır.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Scroll {
+    pub column_width: f64,
+    /// `cyclewidth` bunlar arasında döner; hiç boş kalmaz.
+    pub widths: Vec<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -67,6 +76,8 @@ pub struct General {
     pub layout: LayoutKind,
     pub workspaces: u32,
     pub focus_follows_mouse: bool,
+    /// SUPER basılıyken alan rakamından sonraki rakamlar o alanın penceresini seçer.
+    pub workspace_then_window: bool,
     pub background: Color,
 }
 
@@ -163,6 +174,7 @@ pub struct Applied {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     pub general: General,
+    pub scroll: Scroll,
     pub colors: Colors,
     pub input: Input,
     pub cursor: Cursor,
@@ -185,8 +197,10 @@ impl Default for Config {
                 layout: LayoutKind::Dwindle,
                 workspaces: 10,
                 focus_follows_mouse: true,
+                workspace_then_window: true,
                 background: Color(0xff1e2326),
             },
+            scroll: Scroll { column_width: 0.6667, widths: vec![0.5, 0.6667, 1.0] },
             colors: Colors {
                 active_border: Color(0xffa7c080),
                 inactive_border: Color(0xff374145),

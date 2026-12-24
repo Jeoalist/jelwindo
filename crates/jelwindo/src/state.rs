@@ -468,6 +468,7 @@ impl Server {
     /// Bekleyen işleri sırayla yapar: düzen → odak → çizim → IPC → soketler. Olay işleyiciler yalnızca
     /// bayrak kaldırır; böylece bir döngüde gelen yüz istek tek yerleşim ve tek karede toplanır.
     pub fn settle(&mut self) {
+        self.check_digits();
         for _ in 0..8 {
             if self.dirty_layout {
                 self.dirty_layout = false;
@@ -557,7 +558,7 @@ impl Server {
             self.backend.set_preferred_modes(&m);
             self.sync_outputs();
         }
-        if old.general.layout != self.cfg.general.layout {
+        if (old.general.layout, &old.scroll) != (self.cfg.general.layout, &self.cfg.scroll) {
             self.rebuild_layouts();
         }
         if old.binds != self.cfg.binds {

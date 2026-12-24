@@ -4,7 +4,7 @@ use crate::seat::{CursorSrc, Grab, Swipe};
 use crate::state::*;
 use crate::{info, warn, wm};
 use jw_backend::{BackendEvent, ScrollSource};
-use jw_config::{Action, Bind, TriggerKey, WorkspaceTarget, dedupe_binds};
+use jw_config::{Action, Bind, LayoutKind, TriggerKey, WorkspaceTarget, dedupe_binds};
 use jw_layout::Dir;
 use jw_wire::{Arg, proto};
 use jw_xkb::{keysym_from_name, to_lower};
@@ -37,6 +37,20 @@ fn matches_key(b: &Bind, mods: u32, code: u32, base: u32, sym: u32) -> bool {
             }),
             _ => false,
         }
+}
+
+/// Bu basış `workspace N` bağına uyuyorsa N. Rakam tuşu tanımak düzenden bağımsızdır: AZERTY'de `ampersand` ya da
+/// `code:10` ile yazılmış bağ da çalışır. Bağı olmayan rakam tuşları kendi değerini verir (0 = 10).
+fn digit_of(binds: &[Bind], mods: u32, code: u32, base: u32, sym: u32) -> Option<u32> {
+    let mut hit = binds.iter().filter(|b| matches_key(b, mods, code, base, sym)).peekable();
+    if hit.peek().is_none() {
+        let d = [base, sym].into_iter().find(|s| (0x30..=0x39).contains(s))? - 0x30;
+        return Some(if d == 0 { 10 } else { d });
+    }
+    hit.find_map(|b| match b.action {
+        Action::Workspace(WorkspaceTarget::Id(n)) => Some(n),
+        _ => None,
+    })
 }
 
 impl Server {
@@ -117,6 +131,9 @@ impl Server {
             self.kb.pressed.retain(|k| *k != code);
         }
         let changed = self.kb.state.key(code, pressed);
+        let held = self.kb.state.mod_mask().bits();
+        self.kb.digits = self.kb.digits.filter(|d| held & d.1 == d.1);
+        self.check_digits();
         let eaten = if pressed {
             self.kb.repeat = None;
             self.disarm(Tm::BindRepeat);
@@ -180,6 +197,16 @@ impl Server {
             self.drag_cancel();
             return true;
         }
+        // Durdurucudan önce: dizi sürerken seçilen pencere kısayolları durdursa da rakamlar ona gitmez.
+        if let Some((ws, m)) = self.kb.digits
+            && m == mods
+            && let Some(n) = digit_of(&self.cfg.binds, mods, code, base, sym)
+        {
+            if let Some(w) = self.windows_in_order(ws).get(n as usize - 1) {
+                self.show_window(*w);
+            }
+            return true;
+        }
         if self.shortcuts_inhibited() {
             // Kaçış: SUPER+SHIFT+Esc durdurucuyu kapatır.
             if mods == SUPER_SHIFT && code == KEY_ESC {
@@ -203,7 +230,20 @@ impl Server {
         for (a, _) in &hit {
             self.action(a);
         }
+        // Değiştiricisiz bağda dizinin biteceği an olmazdı.
+        let first = hit.iter().find_map(|(a, _)| match a {
+            Action::Workspace(WorkspaceTarget::Id(n)) => Some(*n as i32),
+            _ => None,
+        });
+        self.kb.digits = first.filter(|_| mods != 0 && self.cfg.general.workspace_then_window).map(|ws| (ws, mods));
         true
+    }
+
+    /// Dizi; alan başka yoldan (IPC, çubuk, öteki ekran) değişince, oturum kilitlenince ve ayarda kapatılınca biter.
+    pub fn check_digits(&mut self) {
+        let ok = self.cfg.general.workspace_then_window && self.lock.is_none();
+        let ws = self.current_ws();
+        self.kb.digits = self.kb.digits.filter(|d| ok && d.0 == ws);
     }
 
     pub fn bind_repeat(&mut self) {
@@ -224,6 +264,7 @@ impl Server {
         }
         self.kb.pressed.clear();
         self.kb.consumed.clear();
+        self.kb.digits = None;
         self.kb.repeat = None;
         self.disarm(Tm::BindRepeat);
         self.send_modifiers();
@@ -368,7 +409,7 @@ impl Server {
         if self.ptr.hover != win {
             self.ptr.hover = win;
             if real && self.may_follow() && let Some(w) = win && self.active != Some(w) {
-                self.focus_window(Some(w));
+                self.focus_still(w);
             }
         }
         if real && self.lock.is_none() && let Some(o) = self.output_at(self.ptr.x, self.ptr.y).map(|o| o.id)
@@ -376,7 +417,10 @@ impl Server {
         {
             self.focus_output(o);
             if win.is_none() && self.cfg.general.focus_follows_mouse {
-                self.focus_best();
+                match self.best_window() {
+                    Some(w) => self.focus_still(w),
+                    None => self.focus_best(),
+                }
             }
         }
         if moved && let Some((_, c)) = self.ptr.focus {
@@ -431,6 +475,9 @@ impl Server {
             self.send_button(time, code, false);
             if self.ptr.buttons.is_empty() {
                 self.dirty_pointer = true;
+                if let Some(w) = self.ptr.clicked.take() {
+                    self.reveal(w);
+                }
             }
             return;
         }
@@ -485,7 +532,8 @@ impl Server {
             return;
         }
         if let Some(w) = self.window_of(sid) {
-            self.focus_window(Some(w));
+            self.focus_still(w);
+            self.ptr.clicked = Some(w);
             self.raise(w);
             return;
         }
@@ -535,13 +583,17 @@ impl Server {
                 (a, _) => self.action(a),
             }
         }
+        if !acts.is_empty() {
+            self.kb.digits = None;
+        }
         !acts.is_empty()
     }
 
     // ---- fareyle taşıma ve boyutlandırma ----
 
     fn begin_grab(&mut self, win: Wid, g: Grab, shape: &'static str) {
-        self.focus_window(Some(win));
+        self.focus_still(win);
+        self.ptr.clicked = None;
         self.raise(win);
         // İstemcide basılı düğmeler: bırakılmaları artık tutuşu bitirir, istemciye gitmez.
         let b = std::mem::take(&mut self.ptr.buttons);
@@ -607,6 +659,7 @@ impl Server {
             return;
         }
         let (ws, r) = (w.ws, w.rect);
+        let scroll = self.cfg.general.layout == LayoutKind::Scroll;
         let Some((oid, area)) = self.win_out_area(ws) else { return };
         // Önceki adım henüz çizilmediyse bekle; `release_hold` son konumla sürdürür.
         if self.out(oid).is_some_and(|o| !o.hold.is_empty()) || self.dirty_layout {
@@ -617,10 +670,12 @@ impl Server {
         // İstenen kenar ile şimdiki kenarın farkı: en küçük boyuta takılsa da işaretçiyle eşleşir.
         let want_x = if edge.0 < 0 { rect.x } else { rect.x + rect.w } + d.0;
         let now_x = if edge.0 < 0 { r.x } else { r.x + r.w };
+        // Şerit sınırlarda kayınca kenar işaretçiden ayrılır; konuma bakmak genişliği her olayda büyütürdü.
+        let dx = if scroll { (rect.w - r.w) * edge.0 + d.0 } else { want_x - now_x };
         let want_y = if edge.1 < 0 { rect.y } else { rect.y + rect.h } + d.1;
         let now_y = if edge.1 < 0 { r.y } else { r.y + r.h };
         for (e, delta, lo, hi) in
-            [(edge.0, want_x - now_x, Dir::Left, Dir::Right), (edge.1, want_y - now_y, Dir::Up, Dir::Down)]
+            [(edge.0, dx, Dir::Left, Dir::Right), (edge.1, want_y - now_y, Dir::Up, Dir::Down)]
         {
             if e != 0 && delta != 0 {
                 done |= s.layout.move_edge(win, if e < 0 { lo } else { hi }, delta * e, wm::lrect(area));
@@ -654,6 +709,7 @@ impl Server {
                     w.resizing = None;
                     self.update_conf(win, false);
                 }
+                self.reveal(win);
             }
             Grab::Move { win, .. } => {
                 let Some(w) = self.wins.get(&win).filter(|w| w.mapped && !w.floating) else { return };
@@ -670,6 +726,7 @@ impl Server {
                 {
                     self.move_to_ws(win, t, true);
                 }
+                self.reveal(win);
             }
         }
     }
@@ -760,6 +817,7 @@ impl Server {
             self.ptr.bind_acc = 0;
             return false;
         }
+        self.kb.digits = None;
         if self.ptr.bind_acc.signum() != v120.signum() {
             self.ptr.bind_acc = 0;
         }
