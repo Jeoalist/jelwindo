@@ -15,7 +15,11 @@
 - Sekme sayısı 6'yı geçince 1400 sp'den dar pencerede sekme adları simgenin altına iner; yoksa kısalıyorlardı.
 
 - **Yana kayan yerleşim**: `layout = "scroll"`, `workspace_then_window`, `[scroll] column_width` (sayfada yüzde, dosyada oran) ve
-  `cyclewidth` eylemi. Yerleşim `scroll` değilken `[scroll]` grubu devre dışıdır. `scroll.widths` sayfada yok, dosyadan düzenlenir; kayıtta korunur.
+  `cyclewidth` eylemi. Yerleşim `scroll` değilken `[scroll]` grubu devre dışıdır. `scroll.widths` boşlukla ayrılmış yüzdelerdir
+  (`50 66.67 100`); geçersiz yazım kırmızı görünür ve kaydedilmez.
+- **X11 programları**: `[xwayland]` `enabled` ve `path`.
+- **Menü kaydı**: "Jelwindo Ayarları" (`io.github.tema.Tema.jelwindo.desktop`) doğrudan bu sayfayı açar. `tema --install` ya da
+  arayüzün açılışı yazar, `tema --uninstall` siler.
 
 ## Nasıl çalışır
 

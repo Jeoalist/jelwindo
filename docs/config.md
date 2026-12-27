@@ -150,7 +150,7 @@ Tuş şunlardan biridir:
 | `movetoworkspace` | aynı | Etkin pencereyi taşır |
 | `togglespecial` | ad (boşsa `special`) | Özel çalışma alanını gösterir / gizler. Olağan bir alana geçmek de gizler (Hyprland'da açık kalır) |
 | `movetospecial` | ad (boşsa `special`) | Pencereyi özel alana taşır |
-| `movemouse`, `resizemouse` | | Fareyle taşır / boyutlandırır; yalnızca `mouse:N` ile |
+| `movemouse`, `resizemouse` | | Fareyle taşır / boyutlandırır; yalnızca `mouse:N` ile. Yüzen pencere ayrıca kenarından ya da köşesinden sol tuşla çekilerek boyutlandırılır; bunun için bağ gerekmez |
 | `reload` | | Ayarı yeniden okur |
 
 Aynı tuşa birden çok `[[bind]]` verilirse hepsi sırayla çalışır. Bir tuş

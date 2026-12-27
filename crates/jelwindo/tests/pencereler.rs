@@ -171,6 +171,51 @@ fn workspaces() {
     s.wait("a 2. alana taşınsın", || s.info("a").is_some_and(|i| i.get("workspace").get("id").int() == 2));
 }
 
+/// Yüzen pencere kenarından tutulup boyutlandırılır; basış istemciye gitmez, döşenen pencerenin kenarı tutulmaz.
+#[test]
+fn floating_window_resizes_from_its_edges() {
+    let s = Srv::start();
+    let c = s.client();
+    let p = c.pointer();
+    s.window(&c, "alt", 0x0000ff);
+    let w = s.window(&c, "ust", 0xff0000);
+    s.ok("dispatch togglefloating");
+    s.wait("yüzdü", || s.info("ust").is_some_and(|i| i.get("floating").truthy()) && s.settled(&c, w, "ust"));
+    // Yüzen boyutu istemci çizince uygulanır; o ana dek döşenen boyutu görünür.
+    s.wait("yüzen boyutunda", || s.rect("ust").is_some_and(|r| r.1 + r.3 < 780 && r.0 > 40) && s.settled(&c, w, "ust"));
+    let r = s.rect("ust").unwrap();
+    let clicks = c.count(p, "button");
+    let drag = |from: (i32, i32), d: (i32, i32)| {
+        s.point(from.0, from.1);
+        s.ok("test button 272 1");
+        s.point(from.0 + d.0, from.1 + d.1);
+    };
+    // Sağ alt köşe.
+    drag((r.0 + r.2 + 4, r.1 + r.3 + 4), (-60, -40));
+    s.wait("küçüldü", || s.rect("ust") == Some((r.0, r.1, r.2 - 60, r.3 - 40)));
+    s.ok("test button 272 0");
+    // Sol kenar: sağ kenar yerinde kalır, yükseklik değişmez.
+    let r = s.rect("ust").unwrap();
+    drag((r.0 - 4, r.1 + r.3 / 2), (-30, 15));
+    s.wait("sola büyüdü", || s.rect("ust") == Some((r.0 - 30, r.1, r.2 + 30, r.3)));
+    s.ok("test button 272 0");
+    assert_eq!(c.count(p, "button"), clicks, "kenar basışı istemciye gitti");
+    // İçeride tıklama pencereye gider, boyut değişmez.
+    let r = s.rect("ust").unwrap();
+    drag((r.0 + r.2 / 2, r.1 + r.3 / 2), (20, 20));
+    s.ok("test button 272 0");
+    s.wait("tıklama istemcide", || c.count(p, "button") == clicks + 2);
+    assert_eq!(s.rect("ust"), Some(r));
+    // Döşenen pencere.
+    s.ok("dispatch togglefloating");
+    s.wait("döşendi", || s.info("ust").is_some_and(|i| !i.get("floating").truthy()) && s.settled(&c, w, "ust"));
+    let r = s.rect("ust").unwrap();
+    drag((r.0 - 2, r.1 + r.3 / 2), (-50, 0));
+    s.ok("test button 272 0");
+    s.idle(50);
+    assert_eq!(s.rect("ust"), Some(r));
+}
+
 /// Tuş takımı bağı Num Lock kapalıyken çalışır; açıkken rakam pencereye gider.
 #[test]
 fn keypad_binds_follow_num_lock() {

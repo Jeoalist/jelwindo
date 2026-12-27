@@ -26,6 +26,38 @@ fn vt_key(code: u32, sym: u32) -> Option<u32> {
     }
 }
 
+const BTN_LEFT: u32 = 272;
+/// Yüzen pencerenin kenarından tutulabildiği bant, mantıksal piksel: dışta geniş, içte dar (kaydırma çubuğu tıklanabilsin).
+const EDGE_OUT: f64 = 8.0;
+const EDGE_IN: f64 = 3.0;
+/// Köşeye bu kadar yakınken iki eksen birden tutulur.
+const EDGE_CORNER: f64 = 20.0;
+
+/// (x, y) noktası `r`nin kenar bandındaysa tutulan kenar: sol/üst -1, sağ/alt 1.
+fn edge_of(r: Rect, x: f64, y: f64) -> Option<(i32, i32)> {
+    let (l, t) = (x - r.x as f64, y - r.y as f64);
+    let (rt, bt) = (r.w as f64 - l, r.h as f64 - t);
+    let near = l.min(t).min(rt).min(bt);
+    if !(-EDGE_OUT..EDGE_IN).contains(&near) {
+        return None;
+    }
+    let side = |a: f64, b: f64, m: f64| if a.min(b) >= m { 0 } else if a < b { -1 } else { 1 };
+    let (x, y) = (side(l, rt, EDGE_IN), side(t, bt, EDGE_IN));
+    Some((
+        if x == 0 { side(l, rt, EDGE_CORNER) } else { x },
+        if y == 0 { side(t, bt, EDGE_CORNER) } else { y },
+    ))
+}
+
+fn edge_shape(edge: (i32, i32)) -> &'static str {
+    match edge {
+        (-1, -1) | (1, 1) => "nwse-resize",
+        (1, -1) | (-1, 1) => "nesw-resize",
+        (0, _) => "ns-resize",
+        _ => "ew-resize",
+    }
+}
+
 /// XK_KP_Space..=XK_KP_9
 const KEYPAD: std::ops::RangeInclusive<u32> = 0xff80..=0xffb9;
 
@@ -394,7 +426,16 @@ impl Server {
             self.drag_motion(time, to);
             return false;
         }
-        let to = if !self.ptr.buttons.is_empty() && self.ptr.focus.is_some() {
+        let edge = self.edge_at();
+        let shape = edge.map(|e| edge_shape(e.1));
+        if self.ptr.shape_override != shape {
+            self.ptr.shape_override = shape;
+            self.ptr.image_dirty = true;
+            self.schedule_all();
+        }
+        let to = if edge.is_some() {
+            None
+        } else if !self.ptr.buttons.is_empty() && self.ptr.focus.is_some() {
             // Örtük tutuş: düğme basılıyken olaylar ilk yüzeye gider.
             self.ptr.focus.and_then(|(s, _)| {
                 let (x, y) = self.surface_pos(s)?;
@@ -408,7 +449,7 @@ impl Server {
                 })
             })
         };
-        let win = to.and_then(|t| self.window_of(t.0));
+        let win = edge.map(|e| e.0).or_else(|| to.and_then(|t| self.window_of(t.0)));
         let moved = self.set_ptr_focus(to);
         if self.ptr.hover != win {
             self.ptr.hover = win;
@@ -437,6 +478,39 @@ impl Server {
             self.update_constraint();
         }
         moved
+    }
+
+    /// İşaretçi, boyutu değişebilen yüzen bir pencerenin kenarında mı? Üstünü başka pencere, çubuk ya da menü örtüyorsa hayır.
+    fn edge_at(&self) -> Option<(Wid, (i32, i32))> {
+        if self.lock.is_some()
+            || self.kill_pick
+            || !self.ptr.buttons.is_empty()
+            || !self.popup_grab.is_empty()
+            || self.constraints.iter().any(|k| k.active)
+        {
+            return None;
+        }
+        let (x, y) = (self.ptr.x, self.ptr.y);
+        let oid = self.output_at(x, y)?.id;
+        let key = |w: &wm::Win| (self.outs.iter().any(|o| o.special == Some(w.ws)), w.stack_key());
+        let (w, edge) = self
+            .wins
+            .values()
+            .filter(|w| w.floating && w.fs == 0 && self.win_visible(w))
+            .filter(|w| w.min.0 == 0 || w.min != w.max)
+            .filter(|w| self.wss.get(&w.ws).is_some_and(|s| s.out == oid))
+            .filter_map(|w| Some((w, edge_of(w.rect, x, y)?)))
+            .max_by_key(|(w, _)| key(w))?;
+        let clear = match self.hit(x, y).map(|h| self.root(h.0)) {
+            None => true,
+            Some(s) => match self.surfs.get(&s)?.role {
+                Role::Toplevel(u) => u == w.id || self.wins.get(&u).is_some_and(|u| key(u) < key(w)),
+                // Duvar kâğıdı ve alt katman pencerelerin altındadır.
+                Role::Layer(l) => self.layers.get(&l).is_some_and(|l| l.cur.layer < 2),
+                _ => false,
+            },
+        };
+        clear.then_some((w.id, edge))
     }
 
     fn may_follow(&self) -> bool {
@@ -507,6 +581,11 @@ impl Server {
             let mods = self.kb.state.mod_mask().bits();
             if self.mouse_binds(code, mods) {
                 self.ptr.consumed.push(code);
+                return;
+            }
+            if code == BTN_LEFT && let Some((w, edge)) = self.edge_at() {
+                self.ptr.consumed.push(code);
+                self.start_resize(w, edge);
                 return;
             }
             let hit = self.hit(self.ptr.x, self.ptr.y).map(|h| h.0);
@@ -619,13 +698,7 @@ impl Server {
         let Some(w) = self.wins.get_mut(&win).filter(|w| w.mapped && w.fs == 0) else { return };
         w.resizing = Some(edge);
         let g = Grab::Resize { win, edge, start: (self.ptr.x, self.ptr.y), rect: w.rect };
-        let shape = match edge {
-            (-1, -1) | (1, 1) => "nwse-resize",
-            (1, -1) | (-1, 1) => "nesw-resize",
-            (0, _) => "ns-resize",
-            _ => "ew-resize",
-        };
-        self.begin_grab(win, g, shape);
+        self.begin_grab(win, g, edge_shape(edge));
         self.update_conf(win, false);
     }
 
@@ -905,6 +978,16 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edges_and_corners() {
+        let r = Rect::new(100, 100, 400, 300);
+        let e = |x: i32, y: i32| edge_of(r, x as f64, y as f64);
+        assert_eq!((e(300, 250), e(110, 250), e(80, 250), e(300, 420)), (None, None, None, None));
+        assert_eq!((e(95, 250), e(101, 250), e(505, 250)), (Some((-1, 0)), Some((-1, 0)), Some((1, 0))));
+        assert_eq!((e(300, 95), e(300, 405)), (Some((0, -1)), Some((0, 1))));
+        assert_eq!((e(95, 95), e(505, 390), e(490, 405)), (Some((-1, -1)), Some((1, 1)), Some((1, 1))));
+    }
 
     #[test]
     fn vt_keys() {
