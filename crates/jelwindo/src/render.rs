@@ -505,10 +505,11 @@ impl Server {
 
     // ---- GPU ----
 
-    /// Sahnedeki shm içeriğini dokulara yükler. Hata, o yüzeyi çizmemekle kalır.
-    fn upload(&mut self, scene: &[Elem]) {
+    /// Sahnedeki shm içeriğini dokulara yükler; dönüş yüklenen bayt sayısıdır. Hata, o yüzeyi çizmemekle kalır.
+    fn upload(&mut self, scene: &[Elem]) -> u64 {
         let Server { surfs, bufs, r, .. } = self;
-        let Some(g) = &mut r.gpu else { return };
+        let Some(g) = &mut r.gpu else { return 0 };
+        let mut bytes = 0;
         for sid in scene.iter().filter_map(surf_key) {
             let Some(s) = surfs.get_mut(&sid) else { continue };
             let Some(b) = s.buf.and_then(|b| bufs.get_mut(&b)) else { continue };
@@ -519,6 +520,11 @@ impl Server {
                     }
                     let p = pool.borrow();
                     let img = shm_image(p.as_slice(), *off, *stride, b.w, b.h, *fmt);
+                    let whole = Rect::new(0, 0, b.w, b.h);
+                    bytes += match &s.tex {
+                        Some(t) if t.size() == (b.w, b.h) => s.tex_damage.rects().iter().map(|r| area(r.intersect(&whole))).sum(),
+                        _ => area(whole),
+                    };
                     if let Err(e) = g.upload(&mut s.tex, &img, s.tex_damage.rects())
                         && !b.tex_failed
                     {
@@ -546,6 +552,7 @@ impl Server {
                 Err(e) => debug!("imleç dokusu: {e}"),
             }
         }
+        bytes
     }
 
     /// Ekrana verilebilir hedefler: sürücünün önerdiği yerleşim, olmazsa LINEAR.
@@ -596,7 +603,10 @@ impl Server {
         if let Err(e) = self.make_targets(i) {
             return Shown::Failed(e);
         }
-        self.upload(scene);
+        self.outs[i].stats.step(0);
+        let bytes = self.upload(scene);
+        self.outs[i].stats.step(1);
+        self.outs[i].stats.now.uploaded = bytes;
         let o = &self.outs[i];
         let Some(n) = (0..o.targets.len()).filter(|n| !o.targets[*n].front).max_by_key(|n| o.targets[*n].frame) else {
             return Shown::Failed("boş hedef yok".into());
@@ -666,7 +676,8 @@ impl Server {
         let (Some(sid), What::Surf { src, tr: Transform::Normal, .. }) = (surf_key(e), e.what) else { return no() };
         let Some(bid) = self.surfs.get(&sid).and_then(|s| s.buf) else { return no() };
         let idx = self.outs[i].idx;
-        let Server { backend, bufs, .. } = self;
+        let Server { backend, bufs, outs, .. } = self;
+        let stats = &mut outs[i].stats;
         let Some(b) = bufs.get_mut(&bid) else { return no() };
         let BufKind::Dma(d) = &b.kind else { return no() };
         if b.no_scanout || (b.w, b.h) != (whole.w, whole.h) || src != (0.0, 0.0, b.w as f64, b.h as f64) {
@@ -687,6 +698,7 @@ impl Server {
             b.no_scanout = true;
             return no();
         }
+        stats.drawn();
         match backend.present_fb(idx, fb, None, &brects(damage)) {
             Ok(()) => {
                 self.lock_buf(bid);
@@ -895,6 +907,11 @@ impl Server {
         let rows = px.chunks_exact(stride).skip(phys.y as usize).take(phys.h as usize);
         Some(rows.flat_map(|r| r[x..x + n].iter().copied()).collect())
     }
+}
+
+/// Dikdörtgenin 32 bitlik piksellerle bayt sayısı.
+fn area(r: Rect) -> u64 {
+    if r.is_empty() { 0 } else { r.w as u64 * r.h as u64 * 4 }
 }
 
 fn surf_key(e: &Elem) -> Option<Sid> {

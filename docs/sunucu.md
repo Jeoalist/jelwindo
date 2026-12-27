@@ -123,7 +123,7 @@ penceresi boştayken 5 sn'de 0 CPU tick, 0 uyanma.
 
 ```
 eDP-2: 6000 karenin 40 tanesi geç (0 kaçan, 0 hazırken kaçan; 0 dinlenmeden sonra, en çok 0.0 ms önce hazır), en uzunu 10.7 ms; ort. ms
-bekleme/çizim/istemci GPU/GPU/ekran: geç 0.1/0.2/1.5/1.8/7.1, tümü ...; en uzun çizim 0.5 (işlemcide 0.4), gönderim 0.2 ms
+bekleme/çizim/istemci GPU/GPU/ekran: geç 0.1/0.2/1.5/1.8/7.1, tümü ...; en uzun çizim 0.5 (işlemcide 0.4: hazırlık 0.0, yükleme 0.3 / 1.2 MB), gönderim 0.2 ms
 ```
 (Sayılar örnektir.)
 
@@ -134,6 +134,9 @@ bekleme/çizim/istemci GPU/GPU/ekran: geç 0.1/0.2/1.5/1.8/7.1, tümü ...; en u
 - Süreler: commit → çizim başı / bizim CPU / istemcinin kendi GPU işi / bizim GPU / hazır → ekran. GPU anları çekirdeğin
   sync_file kayıtlarından, kare çıktıktan sonra okunur; beklenmez ve uyandırmaz. "gönderim" büyükse flip çağrısı bekletiyordur.
   "işlemcide", en uzun çizimin gerçekten hesapla geçen kısmıdır; çizim uzun ama bu kısaysa süre sırada beklemeye ya da sürücüye gitmiştir.
+  "hazırlık" çitler, doğrudan tarama denemesi ve hedeflerdir; "yükleme" shm dokularıdır (yüklenen miktarla); gerisi çizim komutlarıdır.
+- Doğrudan taramada "hazır", istemcinin kendi GPU işinin bitişidir. 27 Aralık 2026'ya dek bu sayılmıyordu: o dakikaların
+  `hazırken kaçan` sayıları yanlıştır.
 
 **İnceleme (23 Aralık 2026).** Canlı oturum 10 sn'de 30-80 geç kare, en uzunu çoğunlukla 10.6-10.8 ms gösteriyordu.
 
@@ -173,6 +176,16 @@ bekleme/çizim/istemci GPU/GPU/ekran: geç 0.1/0.2/1.5/1.8/7.1, tümü ...; en u
   57, 9 ve 9 ms. Rider açılırken de makine doludur; bu en olası açıklama, ama o iki kare için **kanıtlanmadı**.
 - Çizim değiştirilmedi. Satıra "işlemcide" eklendi; bir sonraki böyle dakika ikisini ayırır. Sıra beklemek çıkarsa çare sunucunun
   önceliğini yükseltmektir (kullanıcı sınırları izin vermiyor: `RLIMIT_RTPRIO` ve `RLIMIT_NICE` 0; rtkit ya da servis ayarı gerekir).
+
+**Uzun çizimler (27 Aralık 2026, canlı günlük, 01:58 oturumu ve öncesi).**
+
+- Yukarıdaki "sıra bekliyor" açıklaması **çoğu kare için yanlış**: en uzun 10 çizimin 9'unda sürenin tamamı işlemcide (8.5-12.6 ms). Tersi
+  yalnızca bir kez görüldü (15.1 ms'nin 0.2'si işlemcide).
+- Aynı Intel GPU'da 1920x1200 ile ölçüldü: çizim komutları 0.03-0.25 ms (tüm gölgelendiriciler, dinlenmeden sonra da), tam ekran shm yüklemesi
+  0.7-4.3 ms. Yani gölgelendirici derlemesi neden değil; tek bir yükleme de 8 ms'yi açıklamıyor. Kalan adaylar birkaç yüklemenin aynı kareye
+  denk gelmesi ve doğrudan tarama denemesi. **Neden henüz bulunmadı**; satırdaki yeni paylar bunu ayırır.
+- Dakikada 100'den çok `kaçan` olan beş dakikanın hepsinde doğrudan tarama ağırlıktaydı (bizim GPU ~0). İstemcinin GPU işi sayılmadığı için
+  suçlu ayırt edilemiyordu.
 
 ## Donanım denemesi (23 Aralık 2026, 15:41, `yedek/deneme-154143.log`)
 

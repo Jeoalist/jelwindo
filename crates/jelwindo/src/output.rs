@@ -62,8 +62,12 @@ pub struct Timing {
     pub client: u64,
     /// Bizim GPU işimiz bitti.
     pub ready: u64,
-    /// Çizim başlarken iş parçacığının işlemci süresi; `drawn` çağrısından sonra çizimin işlemcide geçen kısmı.
+    /// Çizimin işlemcide geçen kısmı.
     pub busy: u64,
+    /// `busy`'nin payları: hazırlık (çitler, doğrudan tarama denemesi, hedefler), shm yükleme; gerisi çizim komutları.
+    pub steps: [u64; 2],
+    /// Yüklenen shm, bayt.
+    pub uploaded: u64,
 }
 
 /// Bir grup karenin süre toplamları: bekleme, çizim (CPU), istemci GPU'su, bizim GPU, hazırdan ekrana.
@@ -88,6 +92,9 @@ impl Sums {
 #[derive(Default)]
 pub struct FrameStats {
     pub now: Timing,
+    /// Çizim başlarken ve son adımda iş parçacığının işlemci süresi.
+    cpu0: u64,
+    cpu1: u64,
     /// Sıradaki kareyi gerektiren ilk değişiklik; önceki kare beklenirken de işler.
     pub queued: u64,
     /// Çizimin ve istemcilerin sync_file'ları; zamanları kare ekrana çıkınca okunur, beklenmez.
@@ -115,6 +122,8 @@ pub struct FrameStats {
     cpu: u64,
     /// En uzun çizimin işlemcide geçen kısmı: çok kısaysa süreyi biz değil sırada bekleme ya da sürücü harcadı.
     busy: u64,
+    steps: [u64; 2],
+    uploaded: u64,
     hand: u64,
 }
 
@@ -136,15 +145,23 @@ impl FrameStats {
             0 => now,
             q => q,
         };
-        self.now = Timing { queued, started: now, busy: jw_sys::cpu_ns(), ..Timing::default() };
+        self.now = Timing { queued, started: now, ..Timing::default() };
+        self.cpu0 = jw_sys::cpu_ns();
+        self.cpu1 = self.cpu0;
         self.fence = None;
         self.clients.clear();
     }
 
-    /// Çizim komutları verildi.
+    /// Çizimin `n`. adımı bitti; önceki adımdan beri geçen işlemci süresi ona yazılır.
+    pub fn step(&mut self, n: usize) {
+        let now = jw_sys::cpu_ns();
+        self.now.steps[n] = now.saturating_sub(std::mem::replace(&mut self.cpu1, now));
+    }
+
+    /// Çizim komutları verildi. Doğrudan tarama reddedilirse ikinci kez çağrılır; son çağrı geçerlidir.
     pub fn drawn(&mut self) {
         self.now.submitted = jw_sys::now_ns();
-        self.now.busy = jw_sys::cpu_ns().saturating_sub(self.now.busy);
+        self.now.busy = jw_sys::cpu_ns().saturating_sub(self.cpu0);
     }
 
     pub fn handed(&mut self) {
@@ -158,8 +175,9 @@ impl FrameStats {
     pub fn take(&mut self) -> Timing {
         let mut t = self.now;
         let at = |f: &OwnedFd| jw_sys::fence_time(f.as_raw_fd()).unwrap_or(0);
-        t.ready = self.fence.take().map_or(0, |f| at(&f)).max(t.submitted);
         t.client = self.clients.drain(..).map(|f| at(&f)).max().unwrap_or(0);
+        // Doğrudan taramada bizim çitimiz yoktur: çekirdek istemcinin çizimini bekler, kare o bitince hazırdır.
+        t.ready = self.fence.take().map_or(t.client, |f| at(&f)).max(t.submitted);
         t
     }
 
@@ -176,7 +194,7 @@ impl FrameStats {
         self.scanout += scanout as u64;
         self.worst = self.worst.max(took);
         if cpu >= self.cpu {
-            (self.cpu, self.busy) = (cpu, t.busy);
+            (self.cpu, self.busy, self.steps, self.uploaded) = (cpu, t.busy, t.steps, t.uploaded);
         }
         self.hand = self.hand.max(t.handed.saturating_sub(t.submitted));
         self.all.add(parts);
@@ -202,7 +220,7 @@ impl FrameStats {
         let s = format!(
             "{} karenin {} tanesi geç ({} kaçan, {} hazırken kaçan; {} dinlenmeden sonra, en çok {:.1} ms önce hazır), \
              en uzunu {:.1} ms; ort. ms \
-             bekleme/çizim/istemci GPU/GPU/ekran: geç {}, tümü {}; en uzun çizim {:.1} (işlemcide {:.1}), gönderim {:.1} ms",
+             bekleme/çizim/istemci GPU/GPU/ekran: geç {}, tümü {}; en uzun çizim {:.1} (işlemcide {:.1}: hazırlık {:.1}, yükleme {:.1} / {:.1} MB), gönderim {:.1} ms",
             self.all.n,
             self.slow.n,
             self.new_missed,
@@ -214,6 +232,9 @@ impl FrameStats {
             self.all.text(),
             self.cpu as f64 / 1e6,
             self.busy as f64 / 1e6,
+            self.steps[0] as f64 / 1e6,
+            self.steps[1] as f64 / 1e6,
+            self.uploaded as f64 / 1e6,
             self.hand as f64 / 1e6
         );
         self.since = time;
@@ -528,13 +549,13 @@ mod tests {
         // Ekrana çıkıştan geriye: başlangıç, gönderim, istemci, hazır.
         let mut show = |at: u64, b: [u64; 4]| {
             let [started, submitted, client, ready] = b.map(|x| (at - x) * MS);
-            s.shown(at * MS, 10 * MS, false, Timing { queued: started, started, submitted, handed: submitted, client, ready, busy: MS / 5 })
+            s.shown(at * MS, 10 * MS, false, Timing { queued: started, started, submitted, handed: submitted, client, ready, busy: MS / 5, steps: [0, MS / 10], uploaded: 9_200_000 })
         };
         assert_eq!(show(100_000, [9, 8, 7, 5]), None, "yetişti");
         let line = show(200_000, [16, 15, 12, 8]).unwrap();
         assert!(line.starts_with("2 karenin 1 tanesi geç (0 kaçan, 0 hazırken kaçan; 0 dinlenmeden sonra, en çok 0.0 ms önce hazır), en uzunu 16.0 ms"), "{line}");
         assert!(line.contains("geç 0.0/1.0/3.0/4.0/8.0, tümü 0.0/1.0/2.0/3.0/6.5"), "{line}");
-        assert!(line.ends_with("en uzun çizim 1.0 (işlemcide 0.2), gönderim 0.0 ms"), "{line}");
+        assert!(line.ends_with("en uzun çizim 1.0 (işlemcide 0.2: hazırlık 0.0, yükleme 0.1 / 9.2 MB), gönderim 0.0 ms"), "{line}");
         // Tam dönemi vardı ve vblank'ten 7 ms önce hazırdı: kusur ekran tarafında.
         assert_eq!(show(200_100, [20, 19, 0, 17]), None, "dakika dolmadı");
         assert_eq!(show(200_110, [20, 19, 0, 15]), None, "arka arkaya");

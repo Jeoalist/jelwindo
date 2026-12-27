@@ -1,4 +1,4 @@
-# Durum (24 Aralık 2026)
+# Durum (27 Aralık 2026)
 
 Önce `MIMARI.md` (sözleşme), sonra bu dosya okunur.
 
@@ -18,8 +18,11 @@ IPC'de çizim sırası ve fiziksel konum (`stackOrder`, `pixelRect`, `ipc.md`).
 `scripts/test.sh` her şeyi çalıştırır (`testler.md`). Değişiklikten sonra çıkış kodu 0 olmalı.
 
 ## Sıradaki adım
-SDDM'den jelwindo oturumu açıldı ve kullanılıyor. Bakılacaklar: pencere açılırken uzun kareler için günlükteki "işlemcide" süresi (`sunucu.md`, "Geç kareler"), VT'den
-geri dönüş, touchpad ayarı, nm-applet ve Gemini paneli.
+SDDM'den jelwindo oturumu açıldı ve kullanılıyor. Bakılacaklar: uzun çizimler için günlükteki "hazırlık" ve "yükleme" payları (`sunucu.md`, "Uzun çizimler"), VT'den
+geri dönüş (gerçek ekranda) ve touchpad ayarı.
+
+- nm-applet: oturumda tepsi (`StatusNotifierWatcher`) olmadığından simgesi görünmez ve günlüğe Gtk-CRITICAL yazar. Wi-Fi seçimi ags-rs'te var.
+- Gemini paneli: ikinci basışta kapanmaması panelin `toggle.sh` betiğindendi (kilit fd'si panele miras kalıyordu); orada düzeltildi.
 
 ## Sunucunun uyması gereken notlar
 - İstemcinin bağlandığı sürümden yeni olay gönderme (`Message::since`); libwayland istemcisi kapanır.
