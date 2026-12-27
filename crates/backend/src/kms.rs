@@ -470,6 +470,8 @@ struct Output {
     plane: usize,
     mode: ModeInfo,
     needs_modeset: bool,
+    /// Ekrandaki son içerik yeniden gösterilmemeli; sunucunun ilk karesiyle kalkar.
+    stale: bool,
     dumbs: Vec<Dumb>,
     shadow: Option<Shadow>,
     front: Option<Src>,
@@ -485,6 +487,10 @@ impl Output {
     }
     fn last(&self) -> Option<Src> {
         self.pending.or(self.front)
+    }
+    /// Sunucudan yeni kare beklemeden yeniden yakılabilecek içerik.
+    fn reusable(&self) -> Option<Src> {
+        self.last().filter(|_| !self.stale)
     }
     fn uses(&self, s: Src) -> bool {
         self.front == Some(s) || self.pending == Some(s)
@@ -837,6 +843,7 @@ impl Card {
                         plane,
                         mode,
                         needs_modeset: true,
+                        stale: false,
                         dumbs: vec![],
                         shadow: None,
                         front: None,
@@ -921,7 +928,7 @@ impl Card {
         }
         for i in 0..self.outputs.len() {
             let o = &self.outputs[i];
-            if let (true, Some(src)) = (o.needs_modeset, o.last()) {
+            if let (true, Some(src)) = (o.needs_modeset, o.reusable()) {
                 if let Err(e) = self.show(i, src, None, &[]) {
                     eprintln!("jw-backend: {} yeniden kurulamadı: {e}", self.infos[i].name);
                     // Flip olayı gelmeyecek; sunucu beklemede kalmasın, sonraki kare yeniden dener.
@@ -957,10 +964,14 @@ impl Card {
 
     fn wake_blank(&mut self) {
         for i in 0..self.outputs.len() {
-            if self.outputs[i].last().is_none() {
+            if self.outputs[i].reusable().is_none() {
                 self.events.push(BackendEvent::Presented { output: i, time_ns: jw_sys::now_ns(), seq: 0 });
             }
         }
+    }
+
+    pub fn forget_frames(&mut self) {
+        self.outputs.iter_mut().for_each(|o| o.stale = true);
     }
 
     pub fn set_dpms(&mut self, on: bool) {
@@ -1150,6 +1161,7 @@ impl Card {
         let has_event = r?;
         let o = &mut self.outputs[i];
         o.needs_modeset = false;
+        o.stale = false;
         if o.pending.is_some() {
             o.front = o.pending; // yalnızca DPMS/oturum dönüşünde
         }
@@ -1618,6 +1630,32 @@ mod tests {
         }
         b[8..12].fill(0xff);
         assert!(parse_in_formats(&b).is_none());
+    }
+
+    /// Kilit ekran kapalıyken geldiyse dönüşte eski (kilitsiz) kare yeniden yakılmamalı.
+    #[test]
+    fn forgotten_frame_is_not_relit() {
+        let mut o = Output {
+            uid: 1,
+            conn: 1,
+            conn_props: Props::new(),
+            crtc: 1,
+            crtc_props: Props::new(),
+            plane: 0,
+            mode: mode(8, 4, 60, 0),
+            needs_modeset: true,
+            stale: false,
+            dumbs: vec![],
+            shadow: None,
+            front: Some(Src::Fb(7)),
+            pending: None,
+            token: 0,
+            seq: 0,
+        };
+        assert!(o.reusable() == Some(Src::Fb(7)));
+        o.stale = true;
+        assert!(o.reusable().is_none());
+        assert!(o.uses(Src::Fb(7)), "ekrandaki fb hâlâ korunur");
     }
 
     #[test]

@@ -267,6 +267,9 @@ impl Backend for DrmBackend {
             eprintln!("jw-backend: VT {vt}: {e}");
         }
     }
+    fn forget_frames(&mut self) {
+        self.card.forget_frames();
+    }
     fn set_dpms(&mut self, on: bool) {
         self.card.set_dpms(on);
         self.wake();

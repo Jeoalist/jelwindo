@@ -199,7 +199,8 @@ kapandı. jelwindo'ya geri dönüş denenmedi.
 - **`--renderer cpu` ile hyprpaper açılmaz** ("Missing protocols"). GPU ile aradaki tek global farkı dmabuf'tur; neden büyük
   olasılıkla odur. GPU kaybedilip CPU'ya düşülürse de duvar kâğıdı gidebilir. `jelpaper` iki yolda da çalışır.
 - dmabuf ile verilen imleç görüntüsü yerine ok gösterilir.
-- Kilitliyken VT'ye dönüşte DRM çok kısa süre son kareyi gösterebilir (koddan çıkarım, denenmedi).
+- Ekran kapalıyken ya da başka VT'deyken kilitlenen oturuma dönüşte arka uç son (kilitsiz) kareyi yeniden yakıyordu; artık ilk kilitli
+  kareyi bekler (`forget_frames`). Donanımda denenmedi.
 - zen'in ilk açılış (karşılama) penceresi boyutunu kendisi sabitler, karoda kırpılır. Normal penceresi doğru yerleşir.
 
 ## Çalıştırılan denetimler (23 Aralık 2026)

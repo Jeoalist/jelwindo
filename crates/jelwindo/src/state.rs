@@ -461,6 +461,7 @@ impl Server {
                 BackendEvent::SessionPaused => {
                     info!("oturum duraklatıldı (VT değişti)");
                     self.active_session = false;
+                    self.forget_unlocked();
                     self.release_all_input();
                 }
                 BackendEvent::SessionResumed => {

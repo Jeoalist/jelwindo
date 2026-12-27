@@ -289,6 +289,7 @@ impl Server {
         info!("ekran {}", if on { "açılıyor" } else { "kapatılıyor" });
         self.dpms = on;
         self.backend.set_dpms(on);
+        self.forget_unlocked();
         if on {
             self.damage_all();
         } else if self.lock.is_some() {

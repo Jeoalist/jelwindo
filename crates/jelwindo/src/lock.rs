@@ -41,6 +41,7 @@ impl Server {
         info!("oturum kilitleniyor (istemci {c})");
         self.lock =
             Some(Lock { id, client: c, obj: n, surfs: Vec::new(), shown: Vec::new(), confirmed: false, dead: false });
+        self.forget_unlocked();
         self.cancel_grabs();
         self.dismiss_popups();
         // Bekletilen eski (kilitsiz) kare ekranda kalmasın.
@@ -51,6 +52,14 @@ impl Server {
         self.dirty_pointer = true;
         self.damage_all();
         self.check_locked();
+    }
+
+    /// Ekran kapalıyken ya da başka VT'deyken kilitli kare hiç gösterilemez. Geri dönüşte arka uç son kareyi, yani
+    /// kilitsiz masaüstünü yeniden yakmasın.
+    pub fn forget_unlocked(&mut self) {
+        if (!self.active_session || !self.dpms) && self.lock.as_ref().is_some_and(|l| !l.confirmed) {
+            self.backend.forget_frames();
+        }
     }
 
     pub fn lock_req(&mut self, c: Cid, id: u32, op: u16, lid: u32, a: &mut Args) {

@@ -148,6 +148,9 @@ pub trait Backend {
     fn has_hw_cursor(&self) -> bool;
     fn switch_vt(&mut self, vt: u32);
     fn set_dpms(&mut self, on: bool);
+    /// Son gösterilen kare bir daha kendiliğinden gösterilmesin (ekran kapalıyken ya da başka VT'deyken oturum
+    /// kilitlendi). Dönüşte ekran, sunucunun vereceği ilk kareye dek eski içerikle yakılmaz.
+    fn forget_frames(&mut self) {}
     fn render_node(&self) -> Option<PathBuf>;
 
     // --- GPU yolu ---
